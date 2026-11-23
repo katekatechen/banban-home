@@ -77,7 +77,7 @@ export default function NewCompanyPage() {
               className="flex items-center gap-2 text-[16px] leading-6 text-[#364153]"
             >
               <span className="flex size-5 shrink-0 items-center justify-center">
-                <span className="size-[17px] rounded-full border-[1.5px] border-[#d1d5dc]" />
+                <span className="size-1.5 rounded-full bg-[#364153]" />
               </span>
               {t}
             </p>
