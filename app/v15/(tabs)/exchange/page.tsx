@@ -25,7 +25,8 @@ import {
 import { money0, rewardPrice } from "../../_lib/reward-price";
 import { addPendingBox, boxIdOfProduct } from "../../_lib/blindbox";
 import { placeOrder } from "../../_lib/orders";
-import { isVoucher } from "../../_lib/vouchers";
+import { getVoucher, isVoucher, voucherTitle } from "../../_lib/vouchers";
+import { VoucherTagOnImage } from "../../_components/VoucherTag";
 
 // 導覽列浮在內容上面用漸層，不是佔自己一排空間的實色色塊，跟回饋分頁
 // 同一套做法：頭部實際內容高度桌機預覽（sm+）跟真手機瀏覽器（<sm）差了
@@ -55,8 +56,31 @@ const toCards = (list: typeof TRENDING_PRODUCTS): RecCard[] =>
     price: p.price,
     image: p.image,
   }));
+// 電子票券也上架在兌換頁，跟實體商品同一排、同一種卡：這一頁講的是
+// 「回饋可以拿去換什麼」，票券正好是回饋最快變成東西的一種。
+// 資料直接從票券清單拿，不另外抄一份，價格跟到期日改了這裡也會跟著改
+const voucherAsProduct = (id: string) => {
+  const v = getVoucher(id);
+  if (!v) return [];
+  return [
+    {
+      id: v.id,
+      name: voucherTitle(v),
+      subtitle: v.summary,
+      price: v.price,
+      image: v.image,
+    },
+  ];
+};
+
+// 兩排都由低價排到高價，票券排在猜你喜歡的最前面
+const RECOMMENDED_LIST = [
+  ...voucherAsProduct("sbux-tall"),
+  ...RECOMMENDED_PRODUCTS,
+];
+
 const TRENDING_CARDS = toCards(TRENDING_PRODUCTS);
-const RECOMMENDED_CARDS = toCards(RECOMMENDED_PRODUCTS);
+const RECOMMENDED_CARDS = toCards(RECOMMENDED_LIST);
 // 酒品盲盒用現有後台上架，跟其他商品同一種卡、同一個細節頁
 
 export default function ExchangePage() {
@@ -306,7 +330,7 @@ export default function ExchangePage() {
           cart={cart}
           title="猜你喜歡"
           subtitle="根據你的對話"
-          products={RECOMMENDED_PRODUCTS}
+          products={RECOMMENDED_LIST}
           onOpen={(i) => setSheet({ cards: RECOMMENDED_CARDS, index: i })}
           addedIds={addedIds}
           onAddToCart={(p, from) => {
@@ -605,6 +629,7 @@ function ProductRow({
                     style={{ backgroundColor: p.color }}
                   />
                 )}
+                {isVoucher(p.id) && <VoucherTagOnImage />}
                 {/* 已加入的樣式跟商品細節頁的「已加入」按鈕同一組綠：
                     邊框 #1f8a5b、底色是同一個綠的 8% 疊在白底上 */}
                 <button

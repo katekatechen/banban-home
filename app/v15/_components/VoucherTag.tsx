@@ -23,6 +23,25 @@ function TicketIcon({ size = 14 }: { size?: number }) {
   );
 }
 
+// 橫向商品卡（兌換頁那種方圖卡）用的版本：貼在圖的左下角，
+// 跟右下角的加入購物車按鈕分站兩邊。
+//
+// 這裡不放在標題上方，是因為那一排卡片是並排的：有標籤的那張會被推高，
+// 整排的價格就對不齊；而替每張卡都預留一行，又會讓沒有票券的卡多出一塊
+// 莫名其妙的空白。壓在圖上不佔文字的位置，兩個問題都不會發生。
+// 底是半透明的深色加白字，不是實心色塊：商品照多半偏亮，深底在亮圖上
+// 一定跳得出來，白字的對比也不會被底圖的顏色影響。
+export function VoucherTagOnImage() {
+  return (
+    <span
+      className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-[6px] bg-[rgba(12,14,17,0.5)] px-1.5 py-1 text-[13px] font-medium leading-[16px] text-white"
+    >
+      <TicketIcon size={14} />
+      電子票券
+    </span>
+  );
+}
+
 // 標題上方的一行小標。做法照 LINE 禮物：沒有底色、沒有外框，
 // icon 加一行彩色字，顏色跟 icon 同一個紅。不做成膠囊是故意的，
 // 有底色有外框就會像可以點的 chip，但這只是分類，不是按鈕。
