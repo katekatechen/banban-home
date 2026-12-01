@@ -30,6 +30,10 @@ import { getVoucher, voucherTitle } from "../_lib/vouchers";
 
 type Tab = "usable" | "dead";
 
+// 票根左邊圖的寬度，缺口就咬在這個位置上
+const IMAGE_W = 96;
+const NOTCH = 8;
+
 export default function TicketsPage() {
   const router = useRouter();
   const { style, exit } = usePageSlide();
@@ -117,51 +121,64 @@ function TicketCard({
             ? `剩 ${Math.max(left, 0)} 天・${v.expiresAt} 到期`
             : `${v.expiresAt} 到期`;
 
+  // 票根造型：左邊圖滿版、右邊白色券面，兩塊交界處上下各挖一個圓缺口，
+  // 中間一條虛線當撕線。缺口是用兩個 radial-gradient 遮罩把卡片咬掉，
+  // 不是疊白色圓形，所以列表底色換成什麼都不會露餡。
+  // 陰影放在外層並用 filter 畫，這樣陰影會跟著咬過的輪廓走，不會補回缺口。
+  const notch = `radial-gradient(circle ${NOTCH}px at ${IMAGE_W}px 0, transparent ${NOTCH}px, #000 ${
+    NOTCH + 0.5
+  }px), radial-gradient(circle ${NOTCH}px at ${IMAGE_W}px 100%, transparent ${NOTCH}px, #000 ${
+    NOTCH + 0.5
+  }px)`;
+
   return (
     <button
       onClick={onOpen}
-      className="flex w-full items-start gap-3 rounded-[16px] border border-[#eef0f2] p-3 text-left active:bg-gray-50"
+      className="block w-full text-left"
+      style={{ filter: "drop-shadow(0 1px 6px rgba(30, 41, 57, 0.12))" }}
     >
       <span
-        role="img"
-        aria-label={v.name}
-        className={`size-14 shrink-0 rounded-[10px] bg-[#f3f4f6] bg-cover bg-center ${
-          dead ? "opacity-45" : ""
-        }`}
-        style={{ backgroundImage: `url('${v.image}')` }}
-      />
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
-        {/* 標題帶著【品牌】，長的就讓它斷行，不截斷：票券名稱的後半段
-            （哪一種房型、哪一種杯型）正是分辨兩張券的關鍵 */}
+        className="flex w-full items-stretch overflow-hidden rounded-[14px] bg-white"
+        style={{
+          minHeight: 92,
+          WebkitMaskImage: notch,
+          maskImage: notch,
+          WebkitMaskComposite: "source-in",
+          maskComposite: "intersect",
+        }}
+      >
         <span
-          className={`text-[17px] font-semibold leading-6 ${
-            dead ? "text-[#9aa3af]" : "text-gray-800"
+          role="img"
+          aria-label={v.name}
+          className={`shrink-0 bg-[#f3f4f6] bg-cover bg-center ${
+            dead ? "opacity-45" : ""
           }`}
-        >
-          {voucherTitle(v)}
-        </span>
-        <span
-          className={`text-[13px] leading-[18px] ${
-            expiring ? "font-semibold text-[#00c07f]" : "text-[#9aa3af]"
-          }`}
-        >
-          {note}
+          style={{ width: IMAGE_W, backgroundImage: `url('${v.image}')` }}
+        />
+        <span className="relative flex min-w-0 flex-1 flex-col justify-center gap-1 py-3.5 pl-4 pr-4">
+          {/* 撕線：上下留一點，不要直直撞進缺口裡 */}
+          <span
+            aria-hidden
+            className="absolute bottom-2.5 left-0 top-2.5 border-l border-dashed border-[#d3d8de]"
+          />
+          {/* 標題帶著【品牌】，長的就讓它斷行，不截斷：票券名稱的後半段
+              （哪一種房型、哪一種杯型）正是分辨兩張券的關鍵 */}
+          <span
+            className={`text-[17px] font-semibold leading-6 ${
+              dead ? "text-[#9aa3af]" : "text-gray-800"
+            }`}
+          >
+            {voucherTitle(v)}
+          </span>
+          <span
+            className={`text-[13px] leading-[18px] ${
+              expiring ? "font-semibold text-[#00c07f]" : "text-[#9aa3af]"
+            }`}
+          >
+            {note}
+          </span>
         </span>
       </span>
-      <svg
-        width="20"
-        height="20"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="#9aa3af"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-        className="shrink-0"
-      >
-        <path d="m9 18 6-6-6-6" />
-      </svg>
     </button>
   );
 }

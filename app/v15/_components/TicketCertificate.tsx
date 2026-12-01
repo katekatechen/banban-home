@@ -16,6 +16,15 @@ import { getVoucher, voucherTitle } from "../_lib/vouchers";
 // 3TEZ 另外兩種核銷（消費者掃店家立牌、自主核銷）這裡不做，
 // 參考 LINE 禮物的票券也是只出示不自己核銷。
 
+// 撕線的高度，跟上半部的高度同一個數字；缺口就咬在這條線的兩端
+const TEAR_Y = 142;
+const CERT_NOTCH_R = 10;
+const CERT_NOTCH = `radial-gradient(circle ${CERT_NOTCH_R}px at 0 ${TEAR_Y}px, transparent ${CERT_NOTCH_R}px, #000 ${
+  CERT_NOTCH_R + 0.5
+}px), radial-gradient(circle ${CERT_NOTCH_R}px at 100% ${TEAR_Y}px, transparent ${CERT_NOTCH_R}px, #000 ${
+  CERT_NOTCH_R + 0.5
+}px)`;
+
 export default function TicketCertificate({
   ticketId,
   onClose,
@@ -56,13 +65,27 @@ export default function TicketCertificate({
 
   const copy = async () => {
     if (!ticket) return;
+    const serial = ticket.serial.replace(/\s/g, "");
     try {
-      await navigator.clipboard.writeText(ticket.serial.replace(/\s/g, ""));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      await navigator.clipboard.writeText(serial);
     } catch {
-      // 沒有剪貼簿權限就算了，序號本來就看得到
+      // 視窗沒有焦點或沒給剪貼簿權限時 clipboard API 會直接拒絕，
+      // 改用舊的選取複製；再失敗也沒關係，序號本來就看得到
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = serial;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        // 兩種都不行就算了
+      }
     }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2200);
   };
 
   if (!frame) return null;
@@ -117,35 +140,39 @@ export default function TicketCertificate({
             </div>
 
             {/* 憑證本體：店員要掃的是這一塊，所以它要是整頁最突出的東西。
-                白底加陰影浮在頁面上，底下的說明則是灰塊，一眼分得出主次。
+                造型跟列表的票根同一套，只是這裡是上下切，撕線是水平的，
+                缺口就改咬在左右兩側的撕線高度上。缺口一樣是遮罩咬出來的，
+                陰影用 filter 畫，才會跟著咬過的輪廓走。
                 核銷過就蓋起來，不會被誤認還能用 */}
-            <div className="relative mt-5 overflow-hidden rounded-[20px] bg-white px-4 py-6 shadow-[0_4px_20px_rgba(30,41,57,0.12)] ring-1 ring-[#eef0f2]">
-              <div className="flex flex-col items-center">
-                <Barcode value={ticket.serial} width={290} />
-                <div className="mt-2.5 flex items-center gap-1.5">
-                  <p className="text-[18px] font-semibold tracking-[1px] text-gray-800">
-                    {ticket.serial}
-                  </p>
-                  {/* 複製只是順手的事，不值得一顆按鈕，貼著序號放一個 icon 就好 */}
-                  <button
-                    onClick={copy}
-                    aria-label={copied ? "已複製序號" : "複製序號"}
-                    className="shrink-0 p-1 text-[#9aa3af] active:text-gray-800"
-                  >
-                    {copied ? (
-                      <svg
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="#00c07f"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M20 6 9 17l-5-5" />
-                      </svg>
-                    ) : (
+            <div
+              className="relative mt-5"
+              style={{ filter: "drop-shadow(0 4px 16px rgba(30, 41, 57, 0.14))" }}
+            >
+              <div
+                className="relative overflow-hidden rounded-[20px] bg-white"
+                style={{
+                  WebkitMaskImage: CERT_NOTCH,
+                  maskImage: CERT_NOTCH,
+                  WebkitMaskComposite: "source-in",
+                  maskComposite: "intersect",
+                }}
+              >
+                {/* 上半：要掃的條碼跟要念的序號 */}
+                <div
+                  className="flex flex-col items-center justify-center"
+                  style={{ height: TEAR_Y }}
+                >
+                  <Barcode value={ticket.serial} width={290} />
+                  <div className="mt-2.5 flex items-center gap-1.5">
+                    <p className="text-[18px] font-semibold tracking-[1px] text-gray-800">
+                      {ticket.serial}
+                    </p>
+                    {/* 複製只是順手的事，不值得一顆按鈕，貼著序號放一個 icon 就好 */}
+                    <button
+                      onClick={copy}
+                      aria-label="複製序號"
+                      className="shrink-0 p-1 text-[#9aa3af] active:text-gray-800"
+                    >
                       <svg
                         width="18"
                         height="18"
@@ -159,23 +186,33 @@ export default function TicketCertificate({
                         <rect x="9" y="9" width="11" height="11" rx="2" />
                         <path d="M5 15V5a2 2 0 0 1 2-2h10" />
                       </svg>
-                    )}
-                  </button>
+                    </button>
+                  </div>
                 </div>
-                <div className="my-5 h-px w-full bg-[#eef0f2]" />
-                <QrCode value={ticket.serial} size={168} />
-              </div>
 
-              {!usable && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white/85">
-                  <span className="rounded-full bg-gray-800 px-5 py-2 text-[16px] font-semibold text-white">
-                    {stateLabel}
-                  </span>
-                  {state === "used" && ticket.usedAt && (
-                    <p className="text-[13px] text-gray-500">{ticket.usedAt}</p>
-                  )}
+                {/* 撕線：兩端留白，不要直直撞進缺口裡 */}
+                <div
+                  aria-hidden
+                  className="absolute left-5 right-5 border-t border-dashed border-[#d3d8de]"
+                  style={{ top: TEAR_Y }}
+                />
+
+                {/* 下半：掃不到條碼時掃這個 */}
+                <div className="flex flex-col items-center px-4 pb-7 pt-7">
+                  <QrCode value={ticket.serial} size={168} />
                 </div>
-              )}
+
+                {!usable && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white/85">
+                    <span className="rounded-full bg-gray-800 px-5 py-2 text-[16px] font-semibold text-white">
+                      {stateLabel}
+                    </span>
+                    {state === "used" && ticket.usedAt && (
+                      <p className="text-[13px] text-gray-500">{ticket.usedAt}</p>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* 憑證底下的說明都是灰塊，跟上面那張白卡分開 */}
@@ -205,6 +242,16 @@ export default function TicketCertificate({
         </>
       )}
 
+      {copied && (
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-[calc(24px+env(safe-area-inset-bottom))] z-[90] flex justify-center px-4"
+          aria-live="polite"
+        >
+          <p className="corp-toast rounded-lg bg-[#0c0e11]/80 px-4 py-3 text-[16px] leading-6 text-white backdrop-blur-[4px]">
+            已複製序號
+          </p>
+        </div>
+      )}
     </div>,
     frame,
   );
