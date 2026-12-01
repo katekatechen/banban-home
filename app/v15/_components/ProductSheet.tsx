@@ -313,17 +313,12 @@ export default function ProductSheet({
                 </p>
               </div>
 
-              {/* 票券沒有規格表，品牌、面額、這張券換得到什麼就接在價格下面 */}
+              {/* 票券沒有規格表，這張券換得到什麼就接在價格下面。
+                  品牌已經在標題裡，面額則是把售價講成「原價多少」，我們不走這個敘事 */}
               {voucher && (
-                <div className="mt-2.5 flex flex-col gap-1">
-                  <p className="text-[13px] leading-[18px] text-[#9aa3af]">
-                    {voucher.brand}・面額 $
-                    {voucher.faceValue.toLocaleString()}
-                  </p>
-                  <p className="text-[14px] leading-[20px] text-gray-600">
-                    {voucher.summary}
-                  </p>
-                </div>
+                <p className="mt-2.5 text-[14px] leading-[20px] text-gray-600">
+                  {voucher.summary}
+                </p>
               )}
 
               {detail?.odds && overviewBlock}
@@ -569,9 +564,6 @@ export default function ProductSheet({
                       {voucher.expiresAt} 前使用完畢
                     </p>
                   </VoucherBlock>
-                  <Note>
-                    結帳完成後票券會直接開出來，放在「訂單紀錄」裡，隨時可以叫出來用
-                  </Note>
                 </div>
               )}
 
