@@ -77,7 +77,7 @@ export const VOUCHERS: Voucher[] = [
   },
   {
     id: "stay-taipei",
-    image: "/v15/vouchers/stay-taipei.svg",
+    image: "/v15/vouchers/mvsa.jpg",
     brand: "慕舍酒店",
     name: "台北一泊二食豪華客房住宿券",
     kind: "stay",
@@ -95,7 +95,7 @@ export const VOUCHERS: Voucher[] = [
   },
   {
     id: "dining-set",
-    image: "/v15/vouchers/dining-set.svg",
+    image: "/v15/vouchers/raw.jpg",
     brand: "RAW",
     name: "雙人午間套餐券",
     kind: "dining",

@@ -13,6 +13,7 @@ import {
   PRODUCT_LOTTIE,
 } from "../_lib/blindbox";
 import LottieImage from "./LottieImage";
+import VoucherTag from "./VoucherTag";
 import { WINE_DETAILS } from "../_lib/wine-details";
 import WineDetail from "./WineDetail";
 
@@ -289,19 +290,27 @@ export default function ProductSheet({
                 className="aspect-square w-full shrink-0 bg-[#1e2939]"
               />
             ) : (
-              <div
-                role="img"
-                aria-label={card.name}
-                className="aspect-square w-full shrink-0 bg-[#eef0f2] bg-cover bg-center"
-                style={
-                  card.image
-                    ? { backgroundImage: `url('${card.image}')` }
-                    : undefined
-                }
-              />
+              <div className="relative w-full shrink-0">
+                <div
+                  role="img"
+                  aria-label={card.name}
+                  className="aspect-square w-full bg-[#eef0f2] bg-cover bg-center"
+                  style={
+                    card.image
+                      ? { backgroundImage: `url('${card.image}')` }
+                      : undefined
+                  }
+                />
+              </div>
             )}
 
             <div className="px-5 pb-6 pt-[18px]">
+              {/* 分類放在標題上方，跟對話卡同一個形狀，不壓在圖上 */}
+              {voucher && (
+                <div className="mb-1.5">
+                  <VoucherTag />
+                </div>
+              )}
               <p className={`text-[21px] font-medium leading-[1.4] ${ink}`}>
                 {detail?.fullName ?? card.name}
               </p>

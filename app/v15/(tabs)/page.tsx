@@ -7,6 +7,7 @@ import Cart from "../_components/Cart";
 import Checkout from "../_components/Checkout";
 import ProductSheet from "../_components/ProductSheet";
 import StatusBar from "../_components/StatusBar";
+import VoucherTag from "../_components/VoucherTag";
 import HomeGradient, {
   GLOW_IS_DARK,
   GLOW_TEXT_ON_COLOR,
@@ -2352,6 +2353,8 @@ function ProductCard({
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex flex-col gap-1 overflow-hidden">
+          {/* 對話卡的圖只有 96，角標會糊成一塊色斑，所以用貼著標題的 chip */}
+          {isVoucher(card.id) && <VoucherTag />}
           <p className="line-clamp-2 text-[16px] leading-6 text-gray-800">
             {card.name}
           </p>

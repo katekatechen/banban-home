@@ -120,7 +120,7 @@ let orders: Order[] = [
       {
         id: "dining-set",
         name: "【RAW】雙人午間套餐券",
-        image: "/v15/vouchers/dining-set.svg",
+        image: "/v15/vouchers/raw.jpg",
         price: 3800,
         qty: 1,
       },
@@ -140,7 +140,7 @@ let orders: Order[] = [
       {
         id: "stay-taipei",
         name: "【慕舍酒店】台北一泊二食豪華客房住宿券",
-        image: "/v15/vouchers/stay-taipei.svg",
+        image: "/v15/vouchers/mvsa.jpg",
         price: 5200,
         qty: 1,
       },
