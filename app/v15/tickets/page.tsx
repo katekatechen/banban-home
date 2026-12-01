@@ -16,7 +16,7 @@ import {
   type Ticket,
 } from "../_lib/orders";
 import { usePageSlide } from "../_lib/page-transition";
-import { getVoucher } from "../_lib/vouchers";
+import { getVoucher, voucherTitle } from "../_lib/vouchers";
 
 // 我的票券：買來的票券集中在這裡，跟訂單分開。
 //
@@ -120,7 +120,7 @@ function TicketCard({
   return (
     <button
       onClick={onOpen}
-      className="flex w-full items-center gap-3 rounded-[16px] border border-[#eef0f2] p-3 text-left active:bg-gray-50"
+      className="flex w-full items-start gap-3 rounded-[16px] border border-[#eef0f2] p-3 text-left active:bg-gray-50"
     >
       <span
         role="img"
@@ -131,19 +131,18 @@ function TicketCard({
         style={{ backgroundImage: `url('${v.image}')` }}
       />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="text-[13px] leading-[18px] text-[#9aa3af]">
-          {v.brand}
-        </span>
+        {/* 標題帶著【品牌】，長的就讓它斷行，不截斷：票券名稱的後半段
+            （哪一種房型、哪一種杯型）正是分辨兩張券的關鍵 */}
         <span
-          className={`truncate text-[17px] font-semibold leading-6 ${
+          className={`text-[17px] font-semibold leading-6 ${
             dead ? "text-[#9aa3af]" : "text-gray-800"
           }`}
         >
-          {v.name}
+          {voucherTitle(v)}
         </span>
         <span
           className={`text-[13px] leading-[18px] ${
-            expiring ? "font-semibold text-[#ff3b3b]" : "text-[#9aa3af]"
+            expiring ? "font-semibold text-[#00c07f]" : "text-[#9aa3af]"
           }`}
         >
           {note}

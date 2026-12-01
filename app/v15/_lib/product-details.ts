@@ -1,4 +1,4 @@
-import { VOUCHERS } from "./vouchers";
+import { VOUCHERS, voucherTitle } from "./vouchers";
 
 // 商品細節頁（點對話裡的商品卡打開）的假資料，版型跟文案照
 // claude.ai/design「AIFIAN 伴伴」的商品 lightbox：概覽、規格、精選三點、大家怎麼說。
@@ -265,7 +265,7 @@ const voucherDetails: Record<string, ProductDetail> = Object.fromEntries(
   VOUCHERS.map((v) => [
     v.id,
     {
-      fullName: `${v.brand} ${v.name}`,
+      fullName: voucherTitle(v),
       overviewSource: "by AIFIAN",
       overview: `${v.summary}。\n\n結帳完成後兌換碼會直接開出來，放在「訂單紀錄」裡，到店出示給人員掃描就可以使用。電子票券免寄送，買完馬上能用。`,
       specs: [

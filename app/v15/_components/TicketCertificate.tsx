@@ -8,7 +8,7 @@ import QrCode from "./QrCode";
 import StatusBar from "./StatusBar";
 import { getTicket, ticketState, useTickets } from "../_lib/orders";
 import { EASING, PAGE_TRANSITION_MS } from "../_lib/page-transition";
-import { getVoucher } from "../_lib/vouchers";
+import { getVoucher, voucherTitle } from "../_lib/vouchers";
 
 // 票券憑證頁：一張票券一頁。從訂單詳情點某一張票券進來，由右往左推上去。
 //
@@ -92,8 +92,8 @@ export default function TicketCertificate({
         </p>
       ) : (
         <>
-          <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6">
-            <div className="flex items-center gap-3">
+          <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-8 pt-3">
+            <div className="flex items-start gap-3">
               <div
                 role="img"
                 aria-label={voucher.name}
@@ -101,11 +101,8 @@ export default function TicketCertificate({
                 style={{ backgroundImage: `url('${voucher.image}')` }}
               />
               <div className="min-w-0 flex-1">
-                <p className="text-[13px] leading-[18px] text-[#9aa3af]">
-                  {voucher.brand}
-                </p>
-                <p className="truncate text-[17px] font-semibold leading-6 text-gray-800">
-                  {voucher.name}
+                <p className="text-[17px] font-semibold leading-6 text-gray-800">
+                  {voucherTitle(voucher)}
                 </p>
               </div>
               <span
@@ -119,24 +116,54 @@ export default function TicketCertificate({
               </span>
             </div>
 
-            {/* 憑證本體：店員要掃的是這一塊。核銷過就蓋起來，不會被誤認還能用 */}
-            <div className="relative mt-4 overflow-hidden rounded-[16px] border border-[#eef0f2] px-4 py-5">
+            {/* 憑證本體：店員要掃的是這一塊，所以它要是整頁最突出的東西。
+                白底加陰影浮在頁面上，底下的說明則是灰塊，一眼分得出主次。
+                核銷過就蓋起來，不會被誤認還能用 */}
+            <div className="relative mt-5 overflow-hidden rounded-[20px] bg-white px-4 py-6 shadow-[0_4px_20px_rgba(30,41,57,0.12)] ring-1 ring-[#eef0f2]">
               <div className="flex flex-col items-center">
                 <Barcode value={ticket.serial} width={290} />
-                <p className="mt-2 text-[18px] font-semibold tracking-[1px] text-gray-800">
-                  {ticket.serial}
-                </p>
-                <button
-                  onClick={copy}
-                  className="mt-2 rounded-full border border-[#e5e7eb] px-3.5 py-1.5 text-[13px] text-gray-600 active:bg-gray-50"
-                >
-                  {copied ? "已複製" : "複製序號"}
-                </button>
+                <div className="mt-2.5 flex items-center gap-1.5">
+                  <p className="text-[18px] font-semibold tracking-[1px] text-gray-800">
+                    {ticket.serial}
+                  </p>
+                  {/* 複製只是順手的事，不值得一顆按鈕，貼著序號放一個 icon 就好 */}
+                  <button
+                    onClick={copy}
+                    aria-label={copied ? "已複製序號" : "複製序號"}
+                    className="shrink-0 p-1 text-[#9aa3af] active:text-gray-800"
+                  >
+                    {copied ? (
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="#00c07f"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M20 6 9 17l-5-5" />
+                      </svg>
+                    ) : (
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <rect x="9" y="9" width="11" height="11" rx="2" />
+                        <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
                 <div className="my-5 h-px w-full bg-[#eef0f2]" />
                 <QrCode value={ticket.serial} size={168} />
-                <p className="mt-3 text-center text-[13px] leading-[18px] text-[#9aa3af]">
-                  店員可以掃條碼或 QR，也可以手動輸入上面的序號
-                </p>
               </div>
 
               {!usable && (
@@ -151,16 +178,14 @@ export default function TicketCertificate({
               )}
             </div>
 
-            <div className="mt-5 flex flex-col gap-3">
+            {/* 憑證底下的說明都是灰塊，跟上面那張白卡分開 */}
+            <Block>
               <Info label="有效期限" value={`${voucher.expiresAt} 前`} />
               <Info label="適用範圍" value={voucher.where} />
               <Info label="面額" value={`$${voucher.faceValue.toLocaleString()}`} />
-            </div>
+            </Block>
 
-            <div className="mt-5">
-              <p className="mb-2 text-[15px] font-bold text-gray-800">
-                使用說明
-              </p>
+            <Block title="使用說明">
               <ul className="flex flex-col gap-2">
                 {voucher.terms.map((t) => (
                   <li
@@ -174,7 +199,7 @@ export default function TicketCertificate({
                   </li>
                 ))}
               </ul>
-            </div>
+            </Block>
           </div>
 
         </>
@@ -185,9 +210,26 @@ export default function TicketCertificate({
   );
 }
 
+function Block({
+  title,
+  children,
+}: {
+  title?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="mt-3 rounded-[14px] bg-[#f7f8f9] px-4 py-3.5">
+      {title && (
+        <p className="mb-2 text-[15px] font-bold text-gray-800">{title}</p>
+      )}
+      {children}
+    </div>
+  );
+}
+
 function Info({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start gap-6">
+    <div className="flex items-start gap-6 py-1">
       <p className="w-[72px] shrink-0 text-[15px] text-[#9aa3af]">{label}</p>
       <p className="min-w-0 flex-1 text-[15px] leading-[22px] text-gray-800">
         {value}

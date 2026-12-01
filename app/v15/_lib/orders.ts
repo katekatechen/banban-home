@@ -99,7 +99,7 @@ let orders: Order[] = [
     items: [
       {
         id: "sbux-bogo",
-        name: "星巴克 買一送一邀請券",
+        name: "【星巴克】買一送一邀請券",
         image: "/v15/vouchers/sbux-bogo.svg",
         price: 160,
         qty: 1,
@@ -119,7 +119,7 @@ let orders: Order[] = [
     items: [
       {
         id: "dining-set",
-        name: "RAW 雙人午間套餐券",
+        name: "【RAW】雙人午間套餐券",
         image: "/v15/vouchers/dining-set.svg",
         price: 3800,
         qty: 1,
@@ -128,6 +128,26 @@ let orders: Order[] = [
     subtotal: 3800,
     shipping: 0,
     rewardUsed: 240,
+    payment: "card",
+    cardLast4: "4242",
+    ...BUYER,
+  },
+  {
+    id: "GO-20261126-558201",
+    date: "2026-11-26",
+    status: "completed",
+    items: [
+      {
+        id: "stay-taipei",
+        name: "【慕舍酒店】台北一泊二食豪華客房住宿券",
+        image: "/v15/vouchers/stay-taipei.svg",
+        price: 5200,
+        qty: 1,
+      },
+    ],
+    subtotal: 5200,
+    shipping: 0,
+    rewardUsed: 0,
     payment: "card",
     cardLast4: "4242",
     ...BUYER,
@@ -179,6 +199,13 @@ let tickets: Ticket[] = [
     orderId: "GO-20261124-662018",
     voucherId: "dining-set",
     serial: "8120 4467 9035 7712",
+    status: "unused",
+  },
+  {
+    id: "T-558201-1",
+    orderId: "GO-20261126-558201",
+    voucherId: "stay-taipei",
+    serial: "6305 1184 2297 4430",
     status: "unused",
   },
   {

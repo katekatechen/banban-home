@@ -79,7 +79,7 @@ export const VOUCHERS: Voucher[] = [
     id: "stay-taipei",
     image: "/v15/vouchers/stay-taipei.svg",
     brand: "慕舍酒店",
-    name: "台北一泊二食住宿券",
+    name: "台北一泊二食豪華客房住宿券",
     kind: "stay",
     faceValue: 6800,
     price: 5200,
@@ -113,6 +113,10 @@ export const VOUCHERS: Voucher[] = [
   },
 ];
 
+// 票券標題一律「【品牌】券名」。來源資料不一定拆得出品牌欄位，品牌多半就寫在
+// 名稱裡，所以顯示層統一成這個形狀，列表跟憑證頁都不再另外拉一行品牌。
+export const voucherTitle = (v: Voucher) => `【${v.brand}】${v.name}`;
+
 export const getVoucher = (id: string) => VOUCHERS.find((v) => v.id === id);
 
 export const isVoucher = (id: string) => VOUCHERS.some((v) => v.id === id);
@@ -120,7 +124,7 @@ export const isVoucher = (id: string) => VOUCHERS.some((v) => v.id === id);
 // 票券在對話、購物車、結帳頁都當成一般商品處理，共用同一個資料形狀
 export const voucherCard = (v: Voucher): RecCard => ({
   id: v.id,
-  name: `${v.brand} ${v.name}`,
+  name: voucherTitle(v),
   subtitle: v.summary,
   price: v.price,
   image: v.image,

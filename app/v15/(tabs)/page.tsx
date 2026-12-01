@@ -22,7 +22,12 @@ import { HOME_RESET_EVENT } from "../_components/TabBar";
 import { EASING } from "../_lib/page-transition";
 import { setTopTint } from "../_lib/top-tint";
 import { daysLeft, expiringTickets, placeOrder } from "../_lib/orders";
-import { getVoucher, isVoucher, voucherCardOf } from "../_lib/vouchers";
+import {
+  getVoucher,
+  isVoucher,
+  voucherCardOf,
+  voucherTitle,
+} from "../_lib/vouchers";
 import {
   genId,
   loadChat,
@@ -1175,7 +1180,7 @@ export default function V13HomePage() {
     reminder === "ticket" && expiringVoucher
       ? {
           title: `你有 ${expiring.length} 張券快到期`,
-          sub: `${expiringVoucher.brand} ${expiringVoucher.name}，剩 ${Math.max(
+          sub: `${voucherTitle(expiringVoucher)}，剩 ${Math.max(
             daysLeft(expiringVoucher.expiresAt),
             0,
           )} 天`,
