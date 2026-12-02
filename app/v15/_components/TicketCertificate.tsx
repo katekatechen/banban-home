@@ -6,7 +6,14 @@ import Barcode from "./Barcode";
 import BackHeader from "./BackHeader";
 import QrCode from "./QrCode";
 import StatusBar from "./StatusBar";
-import { getTicket, ticketState, useTickets } from "../_lib/orders";
+import {
+  daysLeft,
+  EXPIRING_DAYS,
+  getTicket,
+  ticketExpiry,
+  ticketState,
+  useTickets,
+} from "../_lib/orders";
 import { EASING, PAGE_TRANSITION_MS } from "../_lib/page-transition";
 import { getVoucher, voucherTitle } from "../_lib/vouchers";
 
@@ -28,9 +35,12 @@ const CERT_NOTCH = `radial-gradient(circle ${CERT_NOTCH_R}px at 0 ${TEAR_Y}px, t
 export default function TicketCertificate({
   ticketId,
   onClose,
+  onRebuy,
 }: {
   ticketId: string;
   onClose: () => void;
+  // 再買一張：只在還買得到的時候給，下架了就不給，免得把人帶到不存在的地方
+  onRebuy?: (voucherId: string) => void;
 }) {
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   const [entered, setEntered] = useState(false);
@@ -95,6 +105,27 @@ export default function TicketCertificate({
   const usable = state === "usable";
   const stateLabel =
     state === "used" ? "已核銷" : state === "expired" ? "已過期" : "已失效";
+  // 失效的票都給再買，取消的也給：取消可能是我們取消的（缺貨、付款失敗），
+  // 那種人本來就想要這張券卻沒拿到，補救的需求比用過的人更強。自己取消的人
+  // 忽略一顆次要按鈕的代價很小，把需要補救的人留在死胡同的代價大。
+  // 只有券本身下架了不給，不然會把人帶到一個買不到的地方
+  const canRebuy = !!onRebuy && !!voucher && !usable && !!getVoucher(voucher.id);
+
+  // 標題底下那一行，規則跟列表完全一樣：狀態名由右上角的標籤講，
+  // 這裡只講時間。同一張票在列表跟這一頁看到的那行字是同一句，
+  // 點進來不用重新找自己在看什麼
+  const left = ticket ? daysLeft(ticketExpiry(ticket)) : 0;
+  const expiring = usable && left <= EXPIRING_DAYS;
+  const note =
+    state === "used"
+      ? `${ticket?.usedAt ?? ""} 於門市核銷`
+      : state === "expired"
+        ? `${ticket ? ticketExpiry(ticket) : ""} 到期`
+        : state === "voided"
+          ? "這筆訂單已取消"
+          : expiring
+            ? `剩 ${Math.max(left, 0)} 天・${ticket ? ticketExpiry(ticket) : ""} 到期`
+            : `${ticket ? ticketExpiry(ticket) : ""} 到期`;
 
   return createPortal(
     <div
@@ -127,6 +158,13 @@ export default function TicketCertificate({
                 <p className="text-[17px] font-semibold leading-6 text-gray-800">
                   {voucherTitle(voucher)}
                 </p>
+                <p
+                  className={`mt-1 text-[13px] leading-[18px] ${
+                    expiring ? "font-semibold text-[#00c07f]" : "text-[#9aa3af]"
+                  }`}
+                >
+                  {note}
+                </p>
               </div>
               <span
                 className="shrink-0 rounded-[6px] px-2.5 py-1 text-[14px] font-semibold"
@@ -139,11 +177,10 @@ export default function TicketCertificate({
               </span>
             </div>
 
-            {/* 憑證本體：店員要掃的是這一塊，所以它要是整頁最突出的東西。
-                造型跟列表的票根同一套，只是這裡是上下切，撕線是水平的，
-                缺口就改咬在左右兩側的撕線高度上。缺口一樣是遮罩咬出來的，
-                陰影用 filter 畫，才會跟著咬過的輪廓走。
-                核銷過就蓋起來，不會被誤認還能用 */}
+            {/* 失效的票不畫憑證：條碼跟 QR 對它已經沒有用處，留著只會變成
+                一張蓋著灰幕、看起來壞掉的卡。什麼時候、因為什麼失效，
+                標題底下那一行已經講完了 */}
+            {usable && (
             <div
               className="relative mt-5"
               style={{ filter: "drop-shadow(0 4px 16px rgba(30, 41, 57, 0.14))" }}
@@ -202,22 +239,12 @@ export default function TicketCertificate({
                   <QrCode value={ticket.serial} size={168} />
                 </div>
 
-                {!usable && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white/85">
-                    <span className="rounded-full bg-gray-800 px-5 py-2 text-[16px] font-semibold text-white">
-                      {stateLabel}
-                    </span>
-                    {state === "used" && ticket.usedAt && (
-                      <p className="text-[13px] text-gray-500">{ticket.usedAt}</p>
-                    )}
-                  </div>
-                )}
               </div>
             </div>
+            )}
 
             {/* 憑證底下的說明都是灰塊，跟上面那張白卡分開 */}
             <Block>
-              <Info label="有效期限" value={`${voucher.expiresAt} 前`} />
               <Info label="適用範圍" value={voucher.where} />
               <Info label="面額" value={`$${voucher.faceValue.toLocaleString()}`} />
             </Block>
@@ -239,6 +266,19 @@ export default function TicketCertificate({
             </Block>
           </div>
 
+          {/* 再買一次放置底，不放內容裡：失效的票內容很短，按鈕擺在中間會浮在
+              半空中，而且會隨內容長短換位置。置底是這個 App 詳情頁單一動作
+              的既有位置，長短都站得住 */}
+          {canRebuy && (
+            <div className="shrink-0 bg-white px-5 pb-[calc(16px+env(safe-area-inset-bottom))] pt-2">
+              <button
+                onClick={() => onRebuy?.(voucher.id)}
+                className="h-[52px] w-full rounded-full border border-[#d3d8de] bg-white text-[17px] font-semibold text-gray-800 active:bg-gray-50"
+              >
+                再買一次
+              </button>
+            </div>
+          )}
         </>
       )}
 

@@ -1,14 +1,26 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import BackHeader from "../_components/BackHeader";
+import Checkout from "../_components/Checkout";
+import ProductSheet from "../_components/ProductSheet";
 import StatusBar from "../_components/StatusBar";
 import TicketCertificate from "../_components/TicketCertificate";
+import {
+  addToCart,
+  loadCart,
+  removeFromCart,
+  saveCart,
+  setPendingPrompt,
+  type CartItem,
+  type RecCard,
+} from "../_lib/chat-storage";
 import {
   daysLeft,
   deadTickets,
   EXPIRING_DAYS,
+  placeOrder,
   ticketExpiry,
   ticketState,
   usableTickets,
@@ -16,7 +28,7 @@ import {
   type Ticket,
 } from "../_lib/orders";
 import { usePageSlide } from "../_lib/page-transition";
-import { getVoucher, voucherTitle } from "../_lib/vouchers";
+import { getVoucher, voucherCardOf, voucherTitle } from "../_lib/vouchers";
 
 // 我的票券：買來的票券集中在這裡，跟訂單分開。
 //
@@ -40,6 +52,19 @@ export default function TicketsPage() {
   useTickets();
   const [openId, setOpenId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("usable");
+  // 再買一張走的是一般購物流程：細節頁、購物車、結帳，跟其他地方同一套
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [sheetCard, setSheetCard] = useState<RecCard | null>(null);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => setCart(loadCart()), []);
+  useEffect(() => saveCart(cart), [cart]);
+  const addedIds = cart.map((it) => it.card.id);
+
+  const showToast = (text: string) => {
+    setToast(text);
+    window.setTimeout(() => setToast(null), 2200);
+  };
 
   const list = tab === "usable" ? usableTickets() : deadTickets();
 
@@ -89,7 +114,70 @@ export default function TicketsPage() {
       </div>
 
       {openId && (
-        <TicketCertificate ticketId={openId} onClose={() => setOpenId(null)} />
+        <TicketCertificate
+          ticketId={openId}
+          onClose={() => setOpenId(null)}
+          onRebuy={(voucherId) => {
+            // 先收掉憑證頁，再開細節頁：兩層疊著會看不出自己在哪
+            setOpenId(null);
+            setSheetCard(voucherCardOf(voucherId) ?? null);
+          }}
+        />
+      )}
+
+      {sheetCard && (
+        <ProductSheet
+          cards={[sheetCard]}
+          startIndex={0}
+          addedIds={addedIds}
+          onToggleCart={(card) =>
+            setCart(
+              addedIds.includes(card.id)
+                ? removeFromCart(cart, card.id)
+                : addToCart(cart, card),
+            )
+          }
+          onBuy={(card) => {
+            if (!addedIds.includes(card.id)) setCart(addToCart(cart, card));
+            setSheetCard(null);
+            setCheckoutOpen(true);
+          }}
+          onAsk={(card) => {
+            setSheetCard(null);
+            setPendingPrompt(`我想多了解「${card.name}」`);
+            router.push("/v15");
+          }}
+          onClose={() => setSheetCard(null)}
+        />
+      )}
+
+      {checkoutOpen && (
+        <Checkout
+          cart={cart}
+          onCartChange={setCart}
+          onClose={() => setCheckoutOpen(false)}
+          onPaid={(paidIds, totals) => {
+            placeOrder(
+              cart.filter((it) => paidIds.includes(it.card.id)),
+              totals,
+            );
+            setCart(cart.filter((it) => !paidIds.includes(it.card.id)));
+            setCheckoutOpen(false);
+            // 買完就留在這一頁：新的票券會直接出現在「可使用」最上面
+            showToast("訂單已成立，票券開好了");
+          }}
+        />
+      )}
+
+      {toast && (
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-[calc(24px+env(safe-area-inset-bottom))] z-[95] flex justify-center px-4"
+          aria-live="polite"
+        >
+          <p className="corp-toast rounded-lg bg-[#0c0e11]/80 px-4 py-3 text-[16px] leading-6 text-white backdrop-blur-[4px]">
+            {toast}
+          </p>
+        </div>
       )}
     </div>
   );
@@ -107,6 +195,8 @@ function TicketCard({
   const state = ticketState(ticket);
   const dead = state !== "usable";
   const left = daysLeft(ticketExpiry(ticket));
+  // 日期一律取這張票自己的到期日，不是商品的：同一張券買兩次，到期日可能不同
+  const expiresAt = ticketExpiry(ticket);
   const expiring = state === "usable" && left <= EXPIRING_DAYS;
 
   // 每一列自己交代是哪一種狀態、什麼時候，分頁就不用再掛小標題
@@ -114,12 +204,12 @@ function TicketCard({
     state === "used"
       ? `${ticket.usedAt} 已核銷`
       : state === "expired"
-        ? `${v.expiresAt} 已到期`
+        ? `${expiresAt} 已到期`
         : state === "voided"
           ? "訂單已取消，票券失效"
           : expiring
-            ? `剩 ${Math.max(left, 0)} 天・${v.expiresAt} 到期`
-            : `${v.expiresAt} 到期`;
+            ? `剩 ${Math.max(left, 0)} 天・${expiresAt} 到期`
+            : `${expiresAt} 到期`;
 
   // 票根造型：左邊圖滿版、右邊白色券面，兩塊交界處上下各挖一個圓缺口，
   // 中間一條虛線當撕線。缺口是用兩個 radial-gradient 遮罩把卡片咬掉，

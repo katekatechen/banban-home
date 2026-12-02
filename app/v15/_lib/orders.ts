@@ -37,6 +37,9 @@ export type Ticket = {
   status: "unused" | "used";
   // 核銷時間
   usedAt?: string;
+  // 這一張自己的到期日。3TEZ 那邊很多券是「購買當日起算 N 天」，
+  // 所以到期日是跟著票走的，不是跟著商品走；沒填才回頭用商品的
+  expiresAt?: string;
 };
 
 export type Order = {
@@ -153,6 +156,45 @@ let orders: Order[] = [
     ...BUYER,
   },
   {
+    id: "GO-20261118-902355",
+    date: "2026-11-18",
+    status: "cancelled",
+    items: [
+      {
+        id: "sbux-tall",
+        name: "【星巴克】大杯咖啡兌換券",
+        image: "/v15/vouchers/starbucks.jpg",
+        price: 150,
+        qty: 1,
+      },
+    ],
+    subtotal: 150,
+    shipping: 0,
+    rewardUsed: 0,
+    payment: "card",
+    cardLast4: "4242",
+    ...BUYER,
+  },
+  {
+    id: "GO-20260920-114203",
+    date: "2026-09-20",
+    status: "completed",
+    items: [
+      {
+        id: "sbux-tall",
+        name: "【星巴克】大杯咖啡兌換券",
+        image: "/v15/vouchers/starbucks.jpg",
+        price: 150,
+        qty: 1,
+      },
+    ],
+    subtotal: 150,
+    shipping: 0,
+    rewardUsed: 150,
+    payment: "reward",
+    ...BUYER,
+  },
+  {
     id: "GO-20261120-338104",
     date: "2026-11-20",
     status: "completed",
@@ -208,6 +250,23 @@ let tickets: Ticket[] = [
     serial: "6305 1184 2297 4430",
     status: "unused",
   },
+  // 買了沒用到過期：到期日寫在票上，不是商品上，商品本身還在賣
+  {
+    id: "T-114203-1",
+    orderId: "GO-20260920-114203",
+    voucherId: "sbux-tall",
+    serial: "2074 6639 1180 5523",
+    status: "unused",
+    expiresAt: "2026/11/09",
+  },
+  // 訂單取消，票跟著失效
+  {
+    id: "T-902355-1",
+    orderId: "GO-20261118-902355",
+    voucherId: "sbux-tall",
+    serial: "5518 9024 7731 6680",
+    status: "unused",
+  },
   {
     id: "T-470512-1",
     orderId: "GO-20261128-470512",
@@ -241,7 +300,7 @@ export const getTicket = (id: string) => tickets.find((t) => t.id === id);
 
 // 票券的到期日來自票券本身的商品（票券只記序號跟狀態）
 export const ticketExpiry = (t: Ticket) =>
-  getVoucher(t.voucherId)?.expiresAt ?? "";
+  t.expiresAt ?? getVoucher(t.voucherId)?.expiresAt ?? "";
 
 // 還剩幾天到期。負數代表已經過期
 export function daysLeft(expiresAt: string, now = new Date()) {
