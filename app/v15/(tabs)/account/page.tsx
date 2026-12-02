@@ -337,7 +337,9 @@ export default function AccountPage() {
             <Row icon={img("/figma/icon-lightbulb.svg")} title="我有使用建議" />
           </CardGroup>
 
-          <div className="grid grid-cols-2 gap-4 px-4 pb-2 pt-2">
+          {/* 兩張卡靠得近，讀起來才像同一組（都是求助的出口），
+              不是兩個各自獨立的入口 */}
+          <div className="grid grid-cols-2 gap-2 px-4">
             {[
               ["/figma/icon-book-solid.svg", "幫助中心"],
               ["/figma/icon-contact-babu.svg", "聯絡我們"],
@@ -353,7 +355,9 @@ export default function AccountPage() {
               </button>
             ))}
           </div>
-          <p className="px-4 pt-2 text-[14px] leading-[18px] text-gray-800">
+          {/* 這一欄的每一塊之間都交給外層的 gap 決定，各自不再補 padding，
+              不然每多一塊就多一個對不起來的數字 */}
+          <p className="px-4 text-[14px] leading-[18px] text-gray-800">
             版本 10.5.0
           </p>
         </div>
