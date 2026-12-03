@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import Barcode from "./Barcode";
 import BackHeader from "./BackHeader";
-import QrCode from "./QrCode";
+import RedeemSheet from "./RedeemSheet";
 import StatusBar from "./StatusBar";
 import {
   daysLeft,
@@ -12,6 +11,7 @@ import {
   getTicket,
   ticketExpiry,
   ticketState,
+  ticketUrl,
   useTickets,
 } from "../_lib/orders";
 import { EASING, PAGE_TRANSITION_MS } from "../_lib/page-transition";
@@ -19,18 +19,9 @@ import { getVoucher, voucherTitle } from "../_lib/vouchers";
 
 // 票券憑證頁：一張票券一頁。從訂單詳情點某一張票券進來，由右往左推上去。
 //
-// 這一頁只負責「把票拿出來給人掃」：條碼、序號、QR，對應 3TEZ 的被掃核銷。
-// 3TEZ 另外兩種核銷（消費者掃店家立牌、自主核銷）這裡不做，
-// 參考 LINE 禮物的票券也是只出示不自己核銷。
-
-// 撕線的高度，跟上半部的高度同一個數字；缺口就咬在這條線的兩端
-const TEAR_Y = 142;
-const CERT_NOTCH_R = 10;
-const CERT_NOTCH = `radial-gradient(circle ${CERT_NOTCH_R}px at 0 ${TEAR_Y}px, transparent ${CERT_NOTCH_R}px, #000 ${
-  CERT_NOTCH_R + 0.5
-}px), radial-gradient(circle ${CERT_NOTCH_R}px at 100% ${TEAR_Y}px, transparent ${CERT_NOTCH_R}px, #000 ${
-  CERT_NOTCH_R + 0.5
-}px)`;
+// 廠商不給條碼或 QR 的圖，只給一張票一條連結，點開是他們自己的核銷頁，
+// 條碼、序號、可用憑證數都長在那一頁上。所以這裡不畫憑證，
+// 只留這張票是什麼、能不能用、怎麼用，出示交給置底的「開啟票券」。
 
 export default function TicketCertificate({
   ticketId,
@@ -45,7 +36,8 @@ export default function TicketCertificate({
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   const [entered, setEntered] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [copied, setCopied] = useState(false);
+  // 核銷頁的內嵌 webview 是不是開著
+  const [redeeming, setRedeeming] = useState(false);
   // 訂閱票券：核銷之後這一頁要馬上變樣子
   useTickets();
   const ticket = getTicket(ticketId);
@@ -71,31 +63,6 @@ export default function TicketCertificate({
     if (closing) return;
     setClosing(true);
     window.setTimeout(onClose, PAGE_TRANSITION_MS);
-  };
-
-  const copy = async () => {
-    if (!ticket) return;
-    const serial = ticket.serial.replace(/\s/g, "");
-    try {
-      await navigator.clipboard.writeText(serial);
-    } catch {
-      // 視窗沒有焦點或沒給剪貼簿權限時 clipboard API 會直接拒絕，
-      // 改用舊的選取複製；再失敗也沒關係，序號本來就看得到
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = serial;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-      } catch {
-        // 兩種都不行就算了
-      }
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2200);
   };
 
   if (!frame) return null;
@@ -177,70 +144,28 @@ export default function TicketCertificate({
               </span>
             </div>
 
-            {/* 失效的票不畫憑證：條碼跟 QR 對它已經沒有用處，留著只會變成
-                一張蓋著灰幕、看起來壞掉的卡。什麼時候、因為什麼失效，
-                標題底下那一行已經講完了 */}
+            {/* 核銷方式：廠商只給一條連結，條碼、序號、可用憑證數都在他們的頁面上，
+                我們這一頁不自己畫憑證。這裡只說清楚「點下去會發生什麼」，
+                真正出示的動作交給底下那顆按鈕。
+                失效的票連這段都不給：它已經沒有可以出示的東西 */}
             {usable && (
-            <div
-              className="relative mt-5"
-              style={{ filter: "drop-shadow(0 4px 16px rgba(30, 41, 57, 0.14))" }}
-            >
-              <div
-                className="relative overflow-hidden rounded-[20px] bg-white"
-                style={{
-                  WebkitMaskImage: CERT_NOTCH,
-                  maskImage: CERT_NOTCH,
-                  WebkitMaskComposite: "source-in",
-                  maskComposite: "intersect",
-                }}
-              >
-                {/* 上半：要掃的條碼跟要念的序號 */}
-                <div
-                  className="flex flex-col items-center justify-center"
-                  style={{ height: TEAR_Y }}
-                >
-                  <Barcode value={ticket.serial} width={290} />
-                  <div className="mt-2.5 flex items-center gap-1.5">
-                    <p className="text-[18px] font-semibold tracking-[1px] text-gray-800">
-                      {ticket.serial}
-                    </p>
-                    {/* 複製只是順手的事，不值得一顆按鈕，貼著序號放一個 icon 就好 */}
-                    <button
-                      onClick={copy}
-                      aria-label="複製序號"
-                      className="shrink-0 p-1 text-[#9aa3af] active:text-gray-800"
+              <Block title="怎麼出示">
+                <ul className="flex flex-col gap-2">
+                  {[
+                    "到店結帳時點下方的「開啟票券」，會開啟廠商的核銷頁面",
+                    "把頁面上的條碼交給店員掃描，掃過就算核銷",
+                    "核銷頁需要連網，建議到店再開啟",
+                  ].map((t) => (
+                    <li
+                      key={t}
+                      className="flex gap-1.5 text-[14px] leading-[22px] text-gray-600"
                     >
-                      <svg
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <rect x="9" y="9" width="11" height="11" rx="2" />
-                        <path d="M5 15V5a2 2 0 0 1 2-2h10" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 撕線：兩端留白，不要直直撞進缺口裡 */}
-                <div
-                  aria-hidden
-                  className="absolute left-5 right-5 border-t border-dashed border-[#d3d8de]"
-                  style={{ top: TEAR_Y }}
-                />
-
-                {/* 下半：掃不到條碼時掃這個 */}
-                <div className="flex flex-col items-center px-4 pb-7 pt-7">
-                  <QrCode value={ticket.serial} size={168} />
-                </div>
-
-              </div>
-            </div>
+                      <span aria-hidden>•</span>
+                      <span>{t}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Block>
             )}
 
             {/* 憑證底下的說明都是灰塊，跟上面那張白卡分開 */}
@@ -266,31 +191,40 @@ export default function TicketCertificate({
             </Block>
           </div>
 
-          {/* 再買一次放置底，不放內容裡：失效的票內容很短，按鈕擺在中間會浮在
-              半空中，而且會隨內容長短換位置。置底是這個 App 詳情頁單一動作
-              的既有位置，長短都站得住 */}
-          {canRebuy && (
+          {/* 置底單一動作：能用的票是「開啟票券」，不能用的票是「再買一次」。
+              憑證改成廠商的連結之後，出示這件事就是一個動作，放在詳情頁
+              固定的那個位置，不要混在說明裡變成一行字 */}
+          {usable ? (
             <div className="shrink-0 bg-white px-5 pb-[calc(16px+env(safe-area-inset-bottom))] pt-2">
               <button
-                onClick={() => onRebuy?.(voucher.id)}
-                className="h-[52px] w-full rounded-full border border-[#d3d8de] bg-white text-[17px] font-semibold text-gray-800 active:bg-gray-50"
+                onClick={() => setRedeeming(true)}
+                className="h-[52px] w-full rounded-full bg-[#ff3b3b] text-[17px] font-semibold text-white"
               >
-                再買一次
+                開啟票券
               </button>
             </div>
+          ) : (
+            canRebuy && (
+              <div className="shrink-0 bg-white px-5 pb-[calc(16px+env(safe-area-inset-bottom))] pt-2">
+                <button
+                  onClick={() => onRebuy?.(voucher.id)}
+                  className="h-[52px] w-full rounded-full border border-[#d3d8de] bg-white text-[17px] font-semibold text-gray-800 active:bg-gray-50"
+                >
+                  再買一次
+                </button>
+              </div>
+            )
           )}
         </>
       )}
 
-      {copied && (
-        <div
-          className="pointer-events-none absolute inset-x-0 bottom-[calc(24px+env(safe-area-inset-bottom))] z-[90] flex justify-center px-4"
-          aria-live="polite"
-        >
-          <p className="corp-toast rounded-lg bg-[#0c0e11]/80 px-4 py-3 text-[16px] leading-6 text-white backdrop-blur-[4px]">
-            已複製序號
-          </p>
-        </div>
+      {ticket && (
+        <RedeemSheet
+          url={ticketUrl(ticket)}
+          host="ez.3tgds.com"
+          open={redeeming}
+          onClose={() => setRedeeming(false)}
+        />
       )}
     </div>,
     frame,

@@ -298,6 +298,12 @@ export const ticketsOfOrder = (orderId: string) =>
 
 export const getTicket = (id: string) => tickets.find((t) => t.id === id);
 
+// 核銷頁的網址。廠商那邊不給我們條碼或 QR 圖，只給一張票一條連結，
+// 條碼、序號、可用憑證數都長在他們自己的頁面上，我們只負責把人帶過去。
+// prototype 指到 /v15/redeem 這個模擬頁，真的接上去就換成廠商給的網址
+export const ticketUrl = (t: Ticket) =>
+  `/v15/redeem?code=${t.serial.replace(/\s/g, "")}`;
+
 // 票券的到期日來自票券本身的商品（票券只記序號跟狀態）
 export const ticketExpiry = (t: Ticket) =>
   t.expiresAt ?? getVoucher(t.voucherId)?.expiresAt ?? "";
