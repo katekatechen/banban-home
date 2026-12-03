@@ -4,18 +4,12 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import BackHeader from "./BackHeader";
 import StatusBar from "./StatusBar";
-import type { Order } from "../_lib/orders";
 import {
-  cancelOrder,
   cancelable,
   getOrder,
-  isTicketOrder,
   orderPaid,
   orderTotal,
-  refundAmount,
-  refundableTickets,
-  ticketsAreRefundable,
-  ticketsOfOrder,
+  requestCancel,
   useOrders,
   STATUS_LABEL,
   STATUS_STYLE,
@@ -44,7 +38,7 @@ export default function OrderDetail({
   const [entered, setEntered] = useState(false);
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  // 取消的確認框：取消是退錢、而且退不回來，不能點一下就送出去
+  // 取消的確認框：這一下會請團隊去處理，不是點了就能收回，所以先問一次
   const [confirming, setConfirming] = useState(false);
   // 訂閱訂單：取消之後這一頁的狀態標籤跟按鈕要馬上跟著變
   useOrders();
@@ -203,7 +197,9 @@ export default function OrderDetail({
           </div>
 
           {/* 置底兩顆：取消訂單在上、再買一次在下，照現行 App 的順序。
-              取消是破壞性的，用外框不用實心，不跟主要動作搶 */}
+              取消是破壞性的，用外框不用實心，不跟主要動作搶。
+              含票券的訂單就只剩再買一次：不能退這件事買的時候已經講過，
+              到這裡再講一次只是讓人重看一遍自己改變不了的事 */}
           <div className="shrink-0 bg-white px-5 pb-[calc(16px+env(safe-area-inset-bottom))] pt-2">
             {cancelable(order) && (
               <button
@@ -213,14 +209,13 @@ export default function OrderDetail({
                 取消訂單
               </button>
             )}
-            {/* 不可退的票券不給按，但要說為什麼，不然按鈕就是莫名其妙不見 */}
-            {order.status === "processing" &&
-              isTicketOrder(order) &&
-              !ticketsAreRefundable(order) && (
-                <p className="mb-3 text-center text-[14px] leading-[20px] text-[#9aa3af]">
-                  這筆訂單的票券不可退訂
-                </p>
-              )}
+            {/* 申請送出之後，按鈕留在原位但不能再按：
+                取消要等團隊處理，這段時間要讓人看得到自己已經送出了 */}
+            {order.cancelRequested && (
+              <div className="mb-3 flex h-[52px] w-full items-center justify-center rounded-full bg-[#f2f3f5] text-[17px] font-semibold text-[#9aa3af]">
+                已送出取消申請
+              </div>
+            )}
             <button
               onClick={close}
               className="h-[52px] w-full rounded-full bg-[#ff3b3b] text-[17px] font-semibold text-white"
@@ -231,8 +226,7 @@ export default function OrderDetail({
         </>
       )}
 
-      {/* 取消的確認框。廠商那邊是整筆處理、不支援挑著退，所以這裡一定要把
-          「會退幾張、退多少、用掉的那幾張退不了」講在按下去之前 */}
+      {/* 取消的確認框。送出去就要麻煩團隊處理，不能點一下就算，先問一次 */}
       {confirming && order && (
         <div className="absolute inset-0 z-[95] flex items-center justify-center px-8">
           <button
@@ -242,26 +236,28 @@ export default function OrderDetail({
           />
           <div className="relative w-full max-w-[300px] rounded-[18px] bg-white px-5 pb-4 pt-5">
             <p className="text-center text-[17px] font-bold text-gray-800">
-              取消這筆訂單？
+              要取消這筆訂單嗎？
             </p>
             <p className="mt-2 text-center text-[15px] leading-[22px] text-[#6a7282]">
-              {cancelNote(order)}
+              我們會幫你請團隊取消這筆訂單。
             </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                onClick={() => {
-                  cancelOrder(order.id);
-                  setConfirming(false);
-                }}
-                className="h-[48px] w-full rounded-full bg-[#ff3b3b] text-[16px] font-semibold text-white"
-              >
-                確定取消
-              </button>
+            {/* 兩顆並排，照現行 App：留下來的那顆在左邊、是預設的安全選擇，
+                取消在右邊用紅字，不做成實心紅，不跟主要動作搶 */}
+            <div className="mt-5 flex gap-2">
               <button
                 onClick={() => setConfirming(false)}
-                className="h-[48px] w-full rounded-full bg-white text-[16px] font-semibold text-gray-800 active:bg-gray-50"
+                className="h-[48px] flex-1 rounded-full bg-[#f2f3f5] text-[16px] font-semibold text-gray-800 active:bg-[#e8eaed]"
               >
                 先不要
+              </button>
+              <button
+                onClick={() => {
+                  requestCancel(order.id);
+                  setConfirming(false);
+                }}
+                className="h-[48px] flex-1 rounded-full bg-[#f2f3f5] text-[16px] font-semibold text-[#ff3b3b] active:bg-[#e8eaed]"
+              >
+                取消訂單
               </button>
             </div>
           </div>
@@ -272,18 +268,6 @@ export default function OrderDetail({
   );
 }
 
-// 確認框裡那句話。票券分成全退跟部份退兩種說法，
-// 部份退一定要先講已經核銷的那幾張退不回來，再講退多少
-function cancelNote(order: Order) {
-  const amount = money(refundAmount(order));
-  if (!isTicketOrder(order)) return `取消後會退回 ${amount}，這個動作無法復原。`;
-  const all = ticketsOfOrder(order.id);
-  const back = refundableTickets(order.id).length;
-  const used = all.length - back;
-  if (used === 0)
-    return `${all.length} 張票券會一起退掉，退回 ${amount}，這個動作無法復原。`;
-  return `已經核銷的 ${used} 張退不回來，剩下 ${back} 張會一起退掉，退回 ${amount}，這個動作無法復原。`;
-}
 
 
 function Section({

@@ -88,6 +88,9 @@ export default function Checkout({
   // 兌換碼直接開到帳號裡
   const allVouchers =
     selectedItems.length > 0 && selectedItems.every((it) => isVoucher(it.card.id));
+  // 這筆有沒有票券。票券買了就不能自己退，這件事要在付款前講，
+  // 不是等他想退的時候才發現。只要有一件是票券就要講，不必整筆都是
+  const hasVoucher = selectedItems.some((it) => isVoucher(it.card.id));
   const freeShip = allVouchers || subtotal >= FREE_SHIP || subtotal === 0;
   const ship = freeShip ? 0 : SHIP_FEE;
   const total = subtotal + ship;
@@ -514,6 +517,14 @@ export default function Checkout({
                 </span>
               </div>
             </div>
+
+            {/* 票券的退訂條件寫在金額底下、付款按鈕上面：
+                這是按下去之前最後一個會看的地方 */}
+            {hasVoucher && (
+              <p className="mt-3 px-1 text-[14px] leading-[20px] text-[#9aa3af]">
+                票券售出後不可自行退訂，需要協助請聯絡客服
+              </p>
+            )}
           </>
         )}
       </div>

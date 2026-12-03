@@ -41,6 +41,8 @@ export type Ticket = {
   usedAt?: string;
   // 被退訂掉了。退訂是一張一張標的，不是看訂單狀態，
   // 因為部份退訂的訂單裡還會留著已經核銷的那幾張
+  // 被退掉的憑證。App 裡沒有自助退訂，這個旗標來自客服在後台操作的結果，
+  // 逐張標記：同一筆訂單裡用過的那張不受影響
   refunded?: boolean;
   // 這一張自己的到期日。3TEZ 那邊很多券是「購買當日起算 N 天」，
   // 所以到期日是跟著票走的，不是跟著商品走；沒填才回頭用商品的
@@ -58,6 +60,9 @@ export type Order = {
   rewardUsed: number;
   payment: "card" | "reward";
   cardLast4?: string;
+  // 已經送出取消申請。取消不是按了就成立，是請團隊去處理，
+  // 所以這裡只記「申請送出了」，狀態還是處理中，等團隊那邊有結果才會變
+  cancelRequested?: boolean;
   recipient: string;
   phone: string;
   address: string;
@@ -102,9 +107,29 @@ const BUYER = {
 };
 
 let orders: Order[] = [
+  // 純實體商品、還在處理中：這種才給自己取消，用來看取消的樣子
+  {
+    id: "GO-20261202-204877",
+    date: "2026-12-02",
+    status: "processing",
+    items: [
+      {
+        id: "dashixiong",
+        name: "大師兄銷魂麵舖 麻辣粗麵 4 入裝",
+        image: "/figma/v15-product-dashixiong.jpg",
+        price: 129,
+        qty: 3,
+      },
+    ],
+    subtotal: 387,
+    shipping: 60,
+    rewardUsed: 0,
+    payment: "card",
+    cardLast4: "4242",
+    ...BUYER,
+  },
   // 票券加實體商品的混單：實體的還在等出貨，所以整筆是「處理中」，
-  // 票券的 3 張已經能用、也用掉了 1 張。用來看「處理中才能取消」加上
-  // 「整筆取消只退未核銷」這兩條規則撞在一起的樣子
+  // 但只要有票券就不給自己取消，用來看那句客服說明長什麼樣
   {
     id: "GO-20261121-330915",
     date: "2026-11-21",
@@ -132,19 +157,21 @@ let orders: Order[] = [
     ...BUYER,
   },
   {
+    // 客服在後台退掉未核銷的那張之後長這樣：用過的照算，剩下的退掉，
+    // 整筆變「部份退訂」。App 這邊不會有人按出這個狀態，只負責顯示
     id: "GO-20261128-470512",
     date: "2026-11-28",
-    status: "completed",
+    status: "partially_refunded",
     items: [
       {
         id: "sbux-bogo",
         name: "【星巴克】買一送一邀請券",
         image: "/v15/vouchers/sbux-bogo.svg",
         price: 160,
-        qty: 1,
+        qty: 2,
       },
     ],
-    subtotal: 160,
+    subtotal: 320,
     shipping: 0,
     rewardUsed: 80,
     payment: "card",
@@ -333,6 +360,16 @@ let tickets: Ticket[] = [
     serial: "4912 7730 5581 2046",
     status: "used",
     usedAt: "2026/11/29 09:14",
+  },
+  // 客服退掉的那張：逐張標記，不是看訂單狀態推算，
+  // 因為同一筆裡用過的那張還是「已核銷」，不能被整筆蓋成失效
+  {
+    id: "T-470512-2",
+    orderId: "GO-20261128-470512",
+    voucherId: "sbux-bogo",
+    serial: "3307 5529 1184 6620",
+    status: "unused",
+    refunded: true,
   },
 ];
 
@@ -551,56 +588,31 @@ export const voucherOf = (item: OrderItem) => getVoucher(item.id);
 
 // ── 取消訂單 ──────────────────────────────────────────────
 //
-// 3T 那邊的取消是整筆的，不支援挑著退：整筆訂單底下所有「未核銷」的憑證
-// 一起退掉，已經核銷的退不了。所以買 3 張用掉 1 張，按取消會退 2 張，
-// 訂單變成「部份退訂」。這條規則在這裡寫一次，畫面只負責照實說。
+// 現行 App 的取消不是使用者自己按了就取消，是「送出取消申請」：
+// 按下去之後由團隊去處理，訂單狀態還留在處理中，按鈕變成已送出的樣子。
+// 這裡照現行規格做，不自作主張把訂單直接改成已取消。
 
 // 這筆訂單是不是票券訂單（有開出憑證的就是）
 export const isTicketOrder = (o: Order) => ticketsOfOrder(o.id).length > 0;
 
-// 這筆訂單裡還退得掉的憑證：沒核銷、也還沒被退掉的
-export const refundableTickets = (orderId: string) =>
-  ticketsOfOrder(orderId).filter((t) => t.status === "unused" && !t.refunded);
-
-// 訂單裡的票券是不是都可以退。只要有一件是「不可退」就整筆都不給按，
-// 因為取消是整筆的，按下去會連不可退的那件一起動到
-export const ticketsAreRefundable = (o: Order) =>
-  ticketsOfOrder(o.id).every((t) => getVoucher(t.voucherId)?.refundable);
-
-// 能不能取消。只有「處理中」的訂單能取消，已完成的不能，跟現行 App 一樣。
-// 票券多一條：整筆裡只要有一件是「不可退」就不給按，因為取消是整筆的
+// 能不能送出取消申請。三條：
+// 一、只有「處理中」的訂單能取消，已完成的不能，跟現行 App 一樣
+// 二、含票券的訂單一律不給。票券是自動下單、立刻開通的，
+//     廠商那邊沒有留給我們反悔的窗口，要退只能由客服在後台操作。
+//     所以這裡不給按鈕，改在同一個位置講清楚要找客服
+// 三、已經送出過申請的不能再送，免得同一筆被請兩次
 export function cancelable(o: Order): boolean {
   if (o.status !== "processing") return false;
-  if (isTicketOrder(o)) return ticketsAreRefundable(o);
-  return true;
+  if (o.cancelRequested) return false;
+  return !isTicketOrder(o);
 }
 
-// 按下去會退多少錢。已經核銷掉的票券退不回來，要從實付金額裡扣掉
-export function refundAmount(o: Order): number {
-  const usedValue = ticketsOfOrder(o.id)
-    .filter((t) => t.status === "used")
-    .reduce((s, t) => s + (getVoucher(t.voucherId)?.price ?? 0), 0);
-  return Math.max(orderPaid(o) - usedValue, 0);
-}
-
-// 取消：未核銷的憑證全部標成已退訂。
-// 全退就是「已取消」，還留著已核銷的那幾張就是「部份退訂」
-export function cancelOrder(orderId: string) {
+// 送出取消申請。只記下申請送出了，狀態不動：真正的取消在團隊那邊
+export function requestCancel(orderId: string) {
   const order = getOrder(orderId);
   if (!order || !cancelable(order)) return;
-  const mine = ticketsOfOrder(orderId);
-  const keptUsed = mine.some((t) => t.status === "used");
-  if (mine.length > 0) {
-    tickets = tickets.map((t) =>
-      t.orderId === orderId && t.status === "unused"
-        ? { ...t, refunded: true }
-        : t,
-    );
-  }
   orders = orders.map((o) =>
-    o.id === orderId
-      ? { ...o, status: keptUsed ? "partially_refunded" : "cancelled" }
-      : o,
+    o.id === orderId ? { ...o, cancelRequested: true } : o,
   );
   emit();
 }

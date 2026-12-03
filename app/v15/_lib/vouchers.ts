@@ -37,9 +37,6 @@ export type Voucher = {
   terms: { title: string; sub: string }[];
   // 哪裡可以用
   where: string;
-  // 退訂類型：3T 那邊只有「隨時退」跟「不可退」兩種。
-  // 隨時退＝未核銷的憑證隨時可以退掉；不可退＝買了就是買了，過期也不退
-  refundable: boolean;
 };
 
 export const VOUCHERS: Voucher[] = [
@@ -59,7 +56,6 @@ export const VOUCHERS: Voucher[] = [
       { title: "不退不換", sub: "兌換後不退不換，逾期視同失效" },
     ],
     where: "全台星巴克門市（部分機場、醫院門市除外）",
-    refundable: true,
   },
   {
     id: "sbux-bogo",
@@ -77,7 +73,6 @@ export const VOUCHERS: Voucher[] = [
       { title: "平日限定", sub: "僅限平日使用，不可與其他優惠併用" },
     ],
     where: "全台星巴克門市（部分機場、醫院門市除外）",
-    refundable: false,
   },
   {
     id: "stay-taipei",
@@ -96,7 +91,6 @@ export const VOUCHERS: Voucher[] = [
       { title: "一張住一晚", sub: "不可分拆成兩次使用" },
     ],
     where: "台北市中山區・慕舍酒店",
-    refundable: true,
   },
   {
     id: "dining-set",
@@ -115,7 +109,6 @@ export const VOUCHERS: Voucher[] = [
       { title: "酒水另計", sub: "酒精飲品與服務費不含在券內" },
     ],
     where: "台北市中山區・RAW",
-    refundable: true,
   },
 ];
 
