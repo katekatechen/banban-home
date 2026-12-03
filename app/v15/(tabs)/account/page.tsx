@@ -251,23 +251,28 @@ export default function AccountPage() {
         {/* 禮物與票券拉到最上面做成一張兩格卡（參考 LINE 禮物的「我的禮物／優惠券」）：
             這兩個是「我手上有幾個東西等著用」，跟底下那串設定類的列不是同一件事，
             埋在列表裡每次都要捲一段才找得到。數字直接寫在卡上，不用點進去才知道 */}
-        {!company && (
-          <div className="relative mx-4 flex overflow-hidden rounded-[18px] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06),0_8px_20px_-6px_rgba(16,24,40,0.12)]">
-            <AssetCell
-              icon={img("/figma/icon-gift.svg")}
-              label="我的禮物"
-              count={unopenedGifts}
-              onClick={() => router.push("/v15/gifts")}
-            />
-            <div aria-hidden className="my-5 w-px shrink-0 bg-[#eef0f2]" />
-            <AssetCell
-              icon={img("/figma/icon-ticket.svg")}
-              label="我的票券"
-              count={usableTickets}
-              onClick={() => router.push("/v15/tickets")}
-            />
-          </div>
-        )}
+        {/* 企業帳號也買得到商品，所以票券一樣要有入口，位置跟個人帳號一致，
+            切換身分時這張卡不會跑掉。禮物來自空投，是自然人身上的事，
+            企業帳號這格就不放，卡裡只留票券一格撐滿整列 */}
+        <div className="relative mx-4 flex overflow-hidden rounded-[18px] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06),0_8px_20px_-6px_rgba(16,24,40,0.12)]">
+          {!company && (
+            <>
+              <AssetCell
+                icon={img("/figma/icon-gift.svg")}
+                label="我的禮物"
+                count={unopenedGifts}
+                onClick={() => router.push("/v15/gifts")}
+              />
+              <div aria-hidden className="my-5 w-px shrink-0 bg-[#eef0f2]" />
+            </>
+          )}
+          <AssetCell
+            icon={img("/figma/icon-ticket.svg")}
+            label="我的票券"
+            count={usableTickets}
+            onClick={() => router.push("/v15/tickets")}
+          />
+        </div>
 
         <div className="flex flex-col gap-3 py-4">
           <CardGroup>
