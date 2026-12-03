@@ -4,10 +4,19 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import BackHeader from "./BackHeader";
 import StatusBar from "./StatusBar";
+import type { Order } from "../_lib/orders";
 import {
+  cancelOrder,
+  cancelable,
   getOrder,
+  isTicketOrder,
   orderPaid,
   orderTotal,
+  refundAmount,
+  refundableTickets,
+  ticketsAreRefundable,
+  ticketsOfOrder,
+  useOrders,
   STATUS_LABEL,
   STATUS_STYLE,
 } from "../_lib/orders";
@@ -35,6 +44,10 @@ export default function OrderDetail({
   const [entered, setEntered] = useState(false);
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  // 取消的確認框：取消是退錢、而且退不回來，不能點一下就送出去
+  const [confirming, setConfirming] = useState(false);
+  // 訂閱訂單：取消之後這一頁的狀態標籤跟按鈕要馬上跟著變
+  useOrders();
   const order = getOrder(orderId);
 
   useEffect(() => {
@@ -189,7 +202,25 @@ export default function OrderDetail({
             </div>
           </div>
 
+          {/* 置底兩顆：取消訂單在上、再買一次在下，照現行 App 的順序。
+              取消是破壞性的，用外框不用實心，不跟主要動作搶 */}
           <div className="shrink-0 bg-white px-5 pb-[calc(16px+env(safe-area-inset-bottom))] pt-2">
+            {cancelable(order) && (
+              <button
+                onClick={() => setConfirming(true)}
+                className="mb-3 h-[52px] w-full rounded-full border border-[#ff3b3b] bg-white text-[17px] font-semibold text-[#ff3b3b] active:bg-[#fff5f5]"
+              >
+                取消訂單
+              </button>
+            )}
+            {/* 不可退的票券不給按，但要說為什麼，不然按鈕就是莫名其妙不見 */}
+            {order.status === "processing" &&
+              isTicketOrder(order) &&
+              !ticketsAreRefundable(order) && (
+                <p className="mb-3 text-center text-[14px] leading-[20px] text-[#9aa3af]">
+                  這筆訂單的票券不可退訂
+                </p>
+              )}
             <button
               onClick={close}
               className="h-[52px] w-full rounded-full bg-[#ff3b3b] text-[17px] font-semibold text-white"
@@ -200,10 +231,60 @@ export default function OrderDetail({
         </>
       )}
 
+      {/* 取消的確認框。廠商那邊是整筆處理、不支援挑著退，所以這裡一定要把
+          「會退幾張、退多少、用掉的那幾張退不了」講在按下去之前 */}
+      {confirming && order && (
+        <div className="absolute inset-0 z-[95] flex items-center justify-center px-8">
+          <button
+            aria-label="關閉"
+            onClick={() => setConfirming(false)}
+            className="absolute inset-0 bg-black/40"
+          />
+          <div className="relative w-full max-w-[300px] rounded-[18px] bg-white px-5 pb-4 pt-5">
+            <p className="text-center text-[17px] font-bold text-gray-800">
+              取消這筆訂單？
+            </p>
+            <p className="mt-2 text-center text-[15px] leading-[22px] text-[#6a7282]">
+              {cancelNote(order)}
+            </p>
+            <div className="mt-5 flex flex-col gap-2">
+              <button
+                onClick={() => {
+                  cancelOrder(order.id);
+                  setConfirming(false);
+                }}
+                className="h-[48px] w-full rounded-full bg-[#ff3b3b] text-[16px] font-semibold text-white"
+              >
+                確定取消
+              </button>
+              <button
+                onClick={() => setConfirming(false)}
+                className="h-[48px] w-full rounded-full bg-white text-[16px] font-semibold text-gray-800 active:bg-gray-50"
+              >
+                先不要
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     frame,
   );
 }
+
+// 確認框裡那句話。票券分成全退跟部份退兩種說法，
+// 部份退一定要先講已經核銷的那幾張退不回來，再講退多少
+function cancelNote(order: Order) {
+  const amount = money(refundAmount(order));
+  if (!isTicketOrder(order)) return `取消後會退回 ${amount}，這個動作無法復原。`;
+  const all = ticketsOfOrder(order.id);
+  const back = refundableTickets(order.id).length;
+  const used = all.length - back;
+  if (used === 0)
+    return `${all.length} 張票券會一起退掉，退回 ${amount}，這個動作無法復原。`;
+  return `已經核銷的 ${used} 張退不回來，剩下 ${back} 張會一起退掉，退回 ${amount}，這個動作無法復原。`;
+}
+
 
 function Section({
   title,

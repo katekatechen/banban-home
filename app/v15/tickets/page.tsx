@@ -206,7 +206,9 @@ function TicketCard({
       : state === "expired"
         ? `${expiresAt} 已到期`
         : state === "voided"
-          ? "訂單已取消，票券失效"
+          ? ticket.refunded
+            ? "已退訂"
+            : "訂單已取消，票券失效"
           : expiring
             ? `剩 ${Math.max(left, 0)} 天・${expiresAt} 到期`
             : `${expiresAt} 到期`;

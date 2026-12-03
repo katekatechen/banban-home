@@ -21,7 +21,11 @@ import { getVoucher, voucherTitle } from "../_lib/vouchers";
 //
 // 廠商不給條碼或 QR 的圖，只給一張票一條連結，點開是他們自己的核銷頁，
 // 條碼、序號、可用憑證數都長在那一頁上。所以這裡不畫憑證，
-// 只留這張票是什麼、能不能用、怎麼用，出示交給置底的「開啟票券」。
+// 只留這張票是什麼、能不能用、有什麼限制。
+//
+// 「怎麼出示」的步驟也不寫：真正要做的事都在廠商那一頁上，
+// 先在這裡講一次等於同一件事講兩次，而且我們講的還不一定跟他們的頁面一致。
+// 出示就是置底那顆「開啟票券」，一個動作，不需要說明書。
 
 export default function TicketCertificate({
   ticketId,
@@ -89,7 +93,9 @@ export default function TicketCertificate({
       : state === "expired"
         ? `${ticket ? ticketExpiry(ticket) : ""} 到期`
         : state === "voided"
-          ? "這筆訂單已取消"
+          ? ticket?.refunded
+            ? "這張票券已退訂"
+            : "這筆訂單已取消"
           : expiring
             ? `剩 ${Math.max(left, 0)} 天・${ticket ? ticketExpiry(ticket) : ""} 到期`
             : `${ticket ? ticketExpiry(ticket) : ""} 到期`;
@@ -143,30 +149,6 @@ export default function TicketCertificate({
                 {usable ? "可使用" : stateLabel}
               </span>
             </div>
-
-            {/* 核銷方式：廠商只給一條連結，條碼、序號、可用憑證數都在他們的頁面上，
-                我們這一頁不自己畫憑證。這裡只說清楚「點下去會發生什麼」，
-                真正出示的動作交給底下那顆按鈕。
-                失效的票連這段都不給：它已經沒有可以出示的東西 */}
-            {usable && (
-              <Block title="怎麼出示">
-                <ul className="flex flex-col gap-2">
-                  {[
-                    "到店結帳時點下方的「開啟票券」，會開啟廠商的核銷頁面",
-                    "把頁面上的條碼交給店員掃描，掃過就算核銷",
-                    "核銷頁需要連網，建議到店再開啟",
-                  ].map((t) => (
-                    <li
-                      key={t}
-                      className="flex gap-1.5 text-[14px] leading-[22px] text-gray-600"
-                    >
-                      <span aria-hidden>•</span>
-                      <span>{t}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Block>
-            )}
 
             {/* 憑證底下的說明都是灰塊，跟上面那張白卡分開 */}
             <Block>

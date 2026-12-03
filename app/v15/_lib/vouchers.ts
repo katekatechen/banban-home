@@ -32,10 +32,14 @@ export type Voucher = {
   image: string;
   // 一句話說明這張券換得到什麼
   summary: string;
-  // 使用說明，一條一個重點：標題是重點，sub 是完整那句
+  // 使用說明，一條一個重點：標題是重點，sub 是完整那句。
+  // 只寫這張券自己的規則，怎麼核銷不寫：那是廠商核銷頁上的事
   terms: { title: string; sub: string }[];
   // 哪裡可以用
   where: string;
+  // 退訂類型：3T 那邊只有「隨時退」跟「不可退」兩種。
+  // 隨時退＝未核銷的憑證隨時可以退掉；不可退＝買了就是買了，過期也不退
+  refundable: boolean;
 };
 
 export const VOUCHERS: Voucher[] = [
@@ -51,11 +55,11 @@ export const VOUCHERS: Voucher[] = [
     color: "#1e6b52",
     summary: "任選大杯那堤、美式或本週咖啡一杯",
     terms: [
-      { title: "出示就能用", sub: "開啟票券後讓門市人員掃描頁面上的條碼" },
       { title: "一張換一杯", sub: "不可與其他優惠或活動併用" },
       { title: "不退不換", sub: "兌換後不退不換，逾期視同失效" },
     ],
     where: "全台星巴克門市（部分機場、醫院門市除外）",
+    refundable: true,
   },
   {
     id: "sbux-bogo",
@@ -69,11 +73,11 @@ export const VOUCHERS: Voucher[] = [
     color: "#1e6b52",
     summary: "同行朋友第二杯免費，大杯以上適用",
     terms: [
-      { title: "出示就能用", sub: "開啟票券後讓門市人員掃描頁面上的條碼" },
       { title: "兩杯一起點", sub: "需同時點購，以價低的那杯免費" },
       { title: "平日限定", sub: "僅限平日使用，不可與其他優惠併用" },
     ],
     where: "全台星巴克門市（部分機場、醫院門市除外）",
+    refundable: false,
   },
   {
     id: "stay-taipei",
@@ -92,6 +96,7 @@ export const VOUCHERS: Voucher[] = [
       { title: "一張住一晚", sub: "不可分拆成兩次使用" },
     ],
     where: "台北市中山區・慕舍酒店",
+    refundable: true,
   },
   {
     id: "dining-set",
@@ -110,6 +115,7 @@ export const VOUCHERS: Voucher[] = [
       { title: "酒水另計", sub: "酒精飲品與服務費不含在券內" },
     ],
     where: "台北市中山區・RAW",
+    refundable: true,
   },
 ];
 

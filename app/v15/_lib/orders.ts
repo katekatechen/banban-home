@@ -15,6 +15,8 @@ export type OrderStatus =
   | "processing"
   | "completed"
   | "cancelled"
+  // 票券專屬：整筆取消時已經核銷掉的那幾張退不了，只退未核銷的
+  | "partially_refunded"
   | "refunded"
   | "unavailable";
 
@@ -37,6 +39,9 @@ export type Ticket = {
   status: "unused" | "used";
   // 核銷時間
   usedAt?: string;
+  // 被退訂掉了。退訂是一張一張標的，不是看訂單狀態，
+  // 因為部份退訂的訂單裡還會留著已經核銷的那幾張
+  refunded?: boolean;
   // 這一張自己的到期日。3TEZ 那邊很多券是「購買當日起算 N 天」，
   // 所以到期日是跟著票走的，不是跟著商品走；沒填才回頭用商品的
   expiresAt?: string;
@@ -71,6 +76,7 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   processing: "進行中",
   completed: "已完成",
   cancelled: "已取消",
+  partially_refunded: "部份退訂",
   refunded: "已退款",
   unavailable: "無法供應",
 };
@@ -81,6 +87,7 @@ export const STATUS_STYLE: Record<OrderStatus, { bg: string; text: string }> = {
   processing: { bg: "#1e2939", text: "#ffffff" },
   completed: { bg: "#00c07f", text: "#ffffff" },
   cancelled: { bg: "#9aa3af", text: "#ffffff" },
+  partially_refunded: { bg: "#9aa3af", text: "#ffffff" },
   refunded: { bg: "#9aa3af", text: "#ffffff" },
   unavailable: { bg: "#9aa3af", text: "#ffffff" },
 };
@@ -95,6 +102,35 @@ const BUYER = {
 };
 
 let orders: Order[] = [
+  // 票券加實體商品的混單：實體的還在等出貨，所以整筆是「處理中」，
+  // 票券的 3 張已經能用、也用掉了 1 張。用來看「處理中才能取消」加上
+  // 「整筆取消只退未核銷」這兩條規則撞在一起的樣子
+  {
+    id: "GO-20261121-330915",
+    date: "2026-11-21",
+    status: "processing",
+    items: [
+      {
+        id: "sbux-tall",
+        name: "【星巴克】大杯咖啡兌換券",
+        image: "/v15/vouchers/starbucks.jpg",
+        price: 150,
+        qty: 3,
+      },
+      {
+        id: "illy-milk-frother",
+        name: "illy 意利 MilkProder 牛奶起泡器",
+        price: 2346,
+        qty: 1,
+      },
+    ],
+    subtotal: 2796,
+    shipping: 0,
+    rewardUsed: 0,
+    payment: "card",
+    cardLast4: "4242",
+    ...BUYER,
+  },
   {
     id: "GO-20261128-470512",
     date: "2026-11-28",
@@ -236,6 +272,29 @@ let orders: Order[] = [
 ];
 
 let tickets: Ticket[] = [
+  // 同一筆訂單的 3 張，用掉 1 張
+  {
+    id: "T-330915-1",
+    orderId: "GO-20261121-330915",
+    voucherId: "sbux-tall",
+    serial: "7731 2048 5590 1163",
+    status: "used",
+    usedAt: "2026/11/22 08:40",
+  },
+  {
+    id: "T-330915-2",
+    orderId: "GO-20261121-330915",
+    voucherId: "sbux-tall",
+    serial: "6620 1847 3309 5521",
+    status: "unused",
+  },
+  {
+    id: "T-330915-3",
+    orderId: "GO-20261121-330915",
+    voucherId: "sbux-tall",
+    serial: "5504 9912 7730 4418",
+    status: "unused",
+  },
   {
     id: "T-662018-1",
     orderId: "GO-20261124-662018",
@@ -330,10 +389,15 @@ export const EXPIRING_DAYS = 30;
 export type TicketState = "usable" | "used" | "expired" | "voided";
 
 export function ticketState(t: Ticket): TicketState {
-  const order = getOrder(t.orderId);
-  if (order && (order.status === "cancelled" || order.status === "refunded"))
-    return "voided";
+  // 已經核銷的票先判：部份退訂的訂單裡，用掉的那幾張仍然是「已核銷」，
+  // 不該被訂單狀態蓋成「已失效」，不然使用紀錄就不見了
   if (t.status === "used") return "used";
+  const order = getOrder(t.orderId);
+  if (
+    t.refunded ||
+    (order && (order.status === "cancelled" || order.status === "refunded"))
+  )
+    return "voided";
   if (daysLeft(ticketExpiry(t)) < 0) return "expired";
   return "usable";
 }
@@ -484,3 +548,59 @@ export const orderPaid = (o: Order) => orderTotal(o) - o.rewardUsed;
 
 // 訂單詳情上的票券資訊（使用說明、適用範圍、期限）要回頭查票券本身
 export const voucherOf = (item: OrderItem) => getVoucher(item.id);
+
+// ── 取消訂單 ──────────────────────────────────────────────
+//
+// 3T 那邊的取消是整筆的，不支援挑著退：整筆訂單底下所有「未核銷」的憑證
+// 一起退掉，已經核銷的退不了。所以買 3 張用掉 1 張，按取消會退 2 張，
+// 訂單變成「部份退訂」。這條規則在這裡寫一次，畫面只負責照實說。
+
+// 這筆訂單是不是票券訂單（有開出憑證的就是）
+export const isTicketOrder = (o: Order) => ticketsOfOrder(o.id).length > 0;
+
+// 這筆訂單裡還退得掉的憑證：沒核銷、也還沒被退掉的
+export const refundableTickets = (orderId: string) =>
+  ticketsOfOrder(orderId).filter((t) => t.status === "unused" && !t.refunded);
+
+// 訂單裡的票券是不是都可以退。只要有一件是「不可退」就整筆都不給按，
+// 因為取消是整筆的，按下去會連不可退的那件一起動到
+export const ticketsAreRefundable = (o: Order) =>
+  ticketsOfOrder(o.id).every((t) => getVoucher(t.voucherId)?.refundable);
+
+// 能不能取消。只有「處理中」的訂單能取消，已完成的不能，跟現行 App 一樣。
+// 票券多一條：整筆裡只要有一件是「不可退」就不給按，因為取消是整筆的
+export function cancelable(o: Order): boolean {
+  if (o.status !== "processing") return false;
+  if (isTicketOrder(o)) return ticketsAreRefundable(o);
+  return true;
+}
+
+// 按下去會退多少錢。已經核銷掉的票券退不回來，要從實付金額裡扣掉
+export function refundAmount(o: Order): number {
+  const usedValue = ticketsOfOrder(o.id)
+    .filter((t) => t.status === "used")
+    .reduce((s, t) => s + (getVoucher(t.voucherId)?.price ?? 0), 0);
+  return Math.max(orderPaid(o) - usedValue, 0);
+}
+
+// 取消：未核銷的憑證全部標成已退訂。
+// 全退就是「已取消」，還留著已核銷的那幾張就是「部份退訂」
+export function cancelOrder(orderId: string) {
+  const order = getOrder(orderId);
+  if (!order || !cancelable(order)) return;
+  const mine = ticketsOfOrder(orderId);
+  const keptUsed = mine.some((t) => t.status === "used");
+  if (mine.length > 0) {
+    tickets = tickets.map((t) =>
+      t.orderId === orderId && t.status === "unused"
+        ? { ...t, refunded: true }
+        : t,
+    );
+  }
+  orders = orders.map((o) =>
+    o.id === orderId
+      ? { ...o, status: keptUsed ? "partially_refunded" : "cancelled" }
+      : o,
+  );
+  emit();
+}
