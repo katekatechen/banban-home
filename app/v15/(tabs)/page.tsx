@@ -2331,6 +2331,7 @@ function ChatMessage({
       {browseCards.length > 0 && (
         <BrowseRow
           cards={browseCards}
+          onAdd={onAdd}
           onOpen={(i) => onOpen(browseCards, i)}
         />
       )}
@@ -2362,15 +2363,20 @@ function ChatMessage({
 //
 // 用在「這幾支都可以，你看看喜歡哪個」的時候，不是用在推薦。橫滑把第一張
 // 跟最後一張擺在同一個高度，等於說它們一樣好，所以真正要推的那支不放這裡，
-// 放上面那張有理由、有按鈕的卡。這一排沒有按鈕：這裡是逛，不是買。
+// 放上面那張有理由的卡。
+//
+// 加入購物車做成圖片右下角那顆，跟兌換分頁同一顆：直式卡的下面是品名跟
+// 價格，按鈕排進去會把卡拉長、一排能看到的商品變少，壓在圖上不佔高度。
 //
 // 左右用負邊距頂到螢幕邊，最後一張會被畫面切掉一半：右邊還有東西這件事
 // 只能靠那個切口講，切不到邊就等於把後面的藏起來
 function BrowseRow({
   cards,
+  onAdd,
   onOpen,
 }: {
   cards: RecCard[];
+  onAdd: (from: HTMLElement, card: RecCard) => void;
   onOpen: (index: number) => void;
 }) {
   return (
@@ -2378,12 +2384,22 @@ function BrowseRow({
     // 連帶把左邊那 16 的留白捲掉，第一張就黏在螢幕邊上
     <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-pl-4 gap-3 overflow-x-auto px-4">
       {cards.map((c, i) => (
-        <button
+        // 卡本身可以點，裡面又有一顆按鈕，所以外層不能是 <button>
+        <div
           key={c.id}
+          data-product-card
+          role="button"
+          tabIndex={0}
           onClick={() => onOpen(i)}
-          className="flex w-[136px] shrink-0 snap-start flex-col gap-2 text-left"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onOpen(i);
+          }}
+          className="flex w-[136px] shrink-0 cursor-pointer snap-start flex-col gap-2 text-left"
         >
-          <div className="aspect-square w-full overflow-hidden rounded-[12px] bg-[#f0f2f5]">
+          <div
+            data-product-image
+            className="relative aspect-square w-full overflow-hidden rounded-[12px] bg-[#f0f2f5]"
+          >
             {c.image && (
               <img
                 src={c.image}
@@ -2391,6 +2407,16 @@ function BrowseRow({
                 className="size-full object-cover"
               />
             )}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onAdd(e.currentTarget, c);
+              }}
+              aria-label="加入購物車"
+              className="absolute bottom-2 right-2 flex items-center rounded-full border border-gray-100 bg-white px-2 py-1.5 shadow-[0px_1px_2px_0px_rgba(0,0,0,0.06)]"
+            >
+              <img src="/figma/v15-add-to-cart.svg" alt="" className="size-5" />
+            </button>
           </div>
           {/* 品名留滿兩行的高度：名字長短不一的時候，底下的價格才會對齊成一列。
               不對齊的話一排卡看起來像被風吹亂的，而且比價要上下找 */}
@@ -2407,7 +2433,7 @@ function BrowseRow({
           <p className="text-[15px] font-semibold leading-5 text-gray-800">
             NT${c.price.toLocaleString()}
           </p>
-        </button>
+        </div>
       ))}
     </div>
   );

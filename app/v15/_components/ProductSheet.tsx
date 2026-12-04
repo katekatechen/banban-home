@@ -334,8 +334,13 @@ export default function ProductSheet({
             transition: `opacity 160ms ${EASING}`,
           }}
         >
-          <p className={`truncate text-[15px] font-semibold ${ink}`}>
+          {/* 名字可以截斷，價格不行：要按下去的人需要的是完整的數字，
+              名字截掉還看得出是哪一支，價格截掉就不能看了 */}
+          <p className={`min-w-0 flex-1 truncate text-[15px] font-semibold ${ink}`}>
             {detail?.fullName ?? card.name}
+          </p>
+          <p className={`ml-3 shrink-0 text-[15px] font-bold ${ink}`}>
+            NT${card.price.toLocaleString()}
           </p>
         </div>
 
