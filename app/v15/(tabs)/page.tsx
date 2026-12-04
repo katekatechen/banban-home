@@ -2439,7 +2439,7 @@ function BrowseRow({
   );
 }
 
-// 聊天商品：左邊 96 的方圖、右邊品名最多兩行、一行灰色說明，
+// 聊天商品：左邊 120 的方圖、右邊品名最多兩行、一行灰色說明，
 // 最後一列是價格跟「加入購物車／購買」兩顆按鈕。價格長到擠不下時
 // 按鈕整組換到下一行（價格列可換行、按鈕組有最小寬度）。
 //
@@ -2474,7 +2474,7 @@ function ProductCard({
     >
       <div
         data-product-image
-        className="size-24 shrink-0 overflow-hidden rounded-[12px] bg-[#f0f2f5]"
+        className="size-[120px] shrink-0 overflow-hidden rounded-[12px] bg-[#f0f2f5]"
       >
         {card.image && (
           <img
