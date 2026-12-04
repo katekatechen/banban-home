@@ -16,6 +16,10 @@ export type Message = {
   text?: string;
   quickReplies?: string[];
   cards?: RecCard[];
+  // 其他選擇：推薦講完之後才出現的一排，往右滑著看。
+  // 跟 cards 分開是因為兩者要人做的事不一樣：cards 是「我建議你買這個」，
+  // browseCards 是「同個價位還有這些，你自己逛」
+  browseCards?: RecCard[];
   // 電子票券：跟商品卡分開，票券用票根造型、而且不進購物車
   voucherIds?: string[];
 };

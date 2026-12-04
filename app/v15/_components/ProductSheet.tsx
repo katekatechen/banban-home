@@ -14,6 +14,7 @@ import {
 } from "../_lib/blindbox";
 import LottieImage from "./LottieImage";
 import VoucherTag from "./VoucherTag";
+import { relatedCards } from "../_lib/related";
 import { WINE_DETAILS } from "../_lib/wine-details";
 import WineDetail from "./WineDetail";
 
@@ -96,8 +97,15 @@ export default function ProductSheet({
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   const [entered, setEntered] = useState(false);
   const [index, setIndex] = useState(startIndex);
+  // 逛過的一串。從底下的延伸商品點進去不是換一頁，是接在後面，
+  // 所以往回滑就是回到上一個看過的東西，不用另外做返回
+  const [trail, setTrail] = useState<RecCard[]>(cards);
   // 盲盒盒內點開的那支酒（酒款細節頁蓋在上面）
   const [wineId, setWineId] = useState<string | null>(null);
+  // 捲過標題之後，頂端補一條商品名：這一頁「是誰」原本只在最上面講一次，
+  // 捲到下半部跟「還有這些」併在同一個畫面時，底下那條操作列就沒有東西指向它屬於誰
+  const [titlePassed, setTitlePassed] = useState(false);
+  const titleRef = useRef<HTMLParagraphElement>(null);
   const [phase, setPhase] = useState<Phase>("show");
   const [dir, setDir] = useState(1);
   const [closing, setClosing] = useState(false);
@@ -129,15 +137,16 @@ export default function ProductSheet({
     window.setTimeout(onClose, PAGE_TRANSITION_MS);
   };
 
-  // 左右滑換商品：舊內容往滑動方向淡出 160ms，新內容從另一側滑進來 260ms
-  const nav = (d: number) => {
-    if (cards.length < 2 || animating.current) return;
+  // 換商品：舊內容往滑動方向淡出 160ms，新內容從另一側滑進來 260ms
+  const goTo = (next: number, d: number) => {
+    if (animating.current) return;
     animating.current = true;
     setDir(d);
     setPhase("out");
     window.setTimeout(() => {
-      setIndex((i) => (i + d + cards.length) % cards.length);
+      setIndex(next);
       scrollRef.current?.scrollTo({ top: 0 });
+      setTitlePassed(false);
       setPhase("in");
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
@@ -148,11 +157,32 @@ export default function ProductSheet({
     }, 170);
   };
 
+  // 左右滑：在逛過的這一串裡前後走
+  const nav = (d: number) => {
+    if (trail.length < 2) return;
+    goTo((index + d + trail.length) % trail.length, d);
+  };
+
+  // 從延伸商品點進去：看過的就走回去，沒看過的接在這一串後面。
+  // 接在後面而不是取代，往回滑才回得到剛剛那個
+  const openRelated = (c: RecCard) => {
+    if (animating.current) return;
+    const seen = trail.findIndex((t) => t.id === c.id);
+    if (seen >= 0) {
+      goTo(seen, seen > index ? 1 : -1);
+      return;
+    }
+    setTrail((t) => [...t, c]);
+    goTo(trail.length, 1);
+  };
+
   if (!frame) return null;
 
-  const card = cards[index];
+  const card = trail[index];
   // 票券的內容區另外排：票券沒有規格表跟社群討論，要講的是怎麼用、哪裡能用、用到什麼時候
   const voucher = getVoucher(card.id);
+  // 逛得再深也還是疊在對話上的一層：上面那條縫是回得去的保證，
+  // 一旦收掉，人就得想自己在哪、怎麼回去，逛的成本反而變高
   const isSheet = present === "sheet";
   // 酒品盲盒也是一般商品，細節內容（盒內酒款、價值區間、機率）從盲盒資料產生
   const detail = blindBoxDetail(card.id) ?? PRODUCT_DETAILS[card.id];
@@ -175,7 +205,9 @@ export default function ProductSheet({
         </div>
       )}
       {detail.overviewLead && (
-        <p className={`mb-3 text-[16px] leading-[1.6] ${dark ? "" : "font-bold"} ${ink}`}>
+        <p
+          className={`mb-3 text-[16px] leading-[1.6] ${dark ? "" : "font-bold"} ${ink}`}
+        >
           {detail.overviewLead}
         </p>
       )}
@@ -235,7 +267,8 @@ export default function ProductSheet({
           touch.current = null;
           // sheet 往下滑關掉：只認從最上面開始的下滑，不然會跟內容捲動打架
           if (isSheet && dy > 70 && Math.abs(dy) > Math.abs(dx)) {
-            if ((scrollRef.current?.scrollTop ?? 0) <= 0) close();
+            if ((scrollRef.current?.scrollTop ?? 0) > 0) return;
+            close();
             return;
           }
           if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy))
@@ -243,12 +276,14 @@ export default function ProductSheet({
         }}
         className={`absolute flex flex-col overflow-hidden ${dark ? "bg-gray-800" : "bg-white"} ${
           isSheet
-            ? "inset-x-0 bottom-0 rounded-t-[20px] shadow-[0_-8px_24px_rgba(0,0,0,0.12)]"
+            ? "inset-x-0 bottom-0 shadow-[0_-8px_24px_rgba(0,0,0,0.12)]"
             : "inset-0"
         }`}
         style={{
           zIndex: z,
           top: isSheet ? SHEET_TOP_GAP : undefined,
+          borderTopLeftRadius: isSheet ? 20 : 0,
+          borderTopRightRadius: isSheet ? 20 : 0,
           transform:
             entered && !closing
               ? "translate(0, 0)"
@@ -265,7 +300,11 @@ export default function ProductSheet({
         {isSheet ? (
           <div
             aria-hidden
-            className="absolute left-1/2 top-2.5 z-10 h-1 w-10 -translate-x-1/2 rounded-full bg-white/70 shadow-[0_0_3px_rgba(0,0,0,0.25)]"
+            className={`absolute left-1/2 top-2.5 z-10 h-1 w-10 -translate-x-1/2 rounded-full ${
+              titlePassed
+                ? "bg-[#d3d8de]"
+                : "bg-white/70 shadow-[0_0_3px_rgba(0,0,0,0.25)]"
+            }`}
           />
         ) : (
           <button
@@ -277,8 +316,42 @@ export default function ProductSheet({
           </button>
         )}
 
+        {/* 捲過標題之後才淡入，一直跟著：底下那條買的操作列才有歸屬。
+            不吃操作列的寬度，也不擋住返回鍵與把手 */}
+        <div
+          aria-hidden
+          className={`pointer-events-none absolute inset-x-0 top-0 z-[5] flex items-center border-b pr-5 ${
+            isSheet ? "h-[56px] pl-5 pt-3" : "h-[52px] pl-[60px]"
+          } ${
+            dark
+              ? "border-white/10 bg-gray-800"
+              : "border-[#eef0f1] bg-white"
+          }`}
+          style={{
+            borderTopLeftRadius: isSheet ? 20 : 0,
+            borderTopRightRadius: isSheet ? 20 : 0,
+            opacity: titlePassed ? 1 : 0,
+            transition: `opacity 160ms ${EASING}`,
+          }}
+        >
+          <p className={`truncate text-[15px] font-semibold ${ink}`}>
+            {detail?.fullName ?? card.name}
+          </p>
+        </div>
+
         <div
           ref={scrollRef}
+          onScroll={() => {
+            const t = titleRef.current;
+            const sc = scrollRef.current;
+            if (!t || !sc) return;
+            // 標題整個捲出去才換手，用矩形比對而不是記死一個數字：
+            // 票券、盲盒、一般商品上面的區塊高度都不一樣
+            const passed =
+              t.getBoundingClientRect().bottom <
+              sc.getBoundingClientRect().top + 44;
+            setTitlePassed((prev) => (prev === passed ? prev : passed));
+          }}
           className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain"
         >
           <div className="flex flex-col" style={contentStyle}>
@@ -311,7 +384,10 @@ export default function ProductSheet({
                   <VoucherTag />
                 </div>
               )}
-              <p className={`text-[21px] font-medium leading-[1.4] ${ink}`}>
+              <p
+                ref={titleRef}
+                className={`text-[21px] font-medium leading-[1.4] ${ink}`}
+              >
                 {detail?.fullName ?? card.name}
               </p>
               {/* 價格只報原價，跟對話商品卡一致：折抵是整筆共用的額度，
@@ -340,7 +416,11 @@ export default function ProductSheet({
                   <div className="mb-3 flex items-baseline justify-between">
                     <p className="text-[15px] font-bold text-white">盒內酒款</p>
                     <p className="text-[13px] text-[#a1a5ac]">
-                      {detail.odds.tiers.reduce((n, t) => n + t.wines.length, 0)} 款
+                      {detail.odds.tiers.reduce(
+                        (n, t) => n + t.wines.length,
+                        0,
+                      )}{" "}
+                      款
                     </p>
                   </div>
                   <div className="flex flex-col gap-5">
@@ -356,9 +436,13 @@ export default function ProductSheet({
                             {t.label}
                           </span>
                           <div className="mt-1 flex items-baseline justify-between gap-3">
-                            <p className="min-w-0 text-[13px] text-white/55">{t.range}</p>
+                            <p className="min-w-0 text-[13px] text-white/55">
+                              {t.range}
+                            </p>
                             <p className="shrink-0 leading-none">
-                              <span className="mr-1 text-[13px] text-white/55">機率</span>
+                              <span className="mr-1 text-[13px] text-white/55">
+                                機率
+                              </span>
                               <span className="text-[24px] font-bold tabular-nums text-white">
                                 {t.pct}%
                               </span>
@@ -371,7 +455,9 @@ export default function ProductSheet({
                             <button
                               key={w.id}
                               type="button"
-                              onClick={() => WINE_DETAILS[w.id] && setWineId(w.id)}
+                              onClick={() =>
+                                WINE_DETAILS[w.id] && setWineId(w.id)
+                              }
                               className="flex min-w-0 items-center gap-3 border-t border-white/10 py-3 text-left"
                             >
                               <p className="line-clamp-2 min-w-0 flex-1 text-[14px] leading-[1.4] text-white/90">
@@ -426,14 +512,23 @@ export default function ProductSheet({
               {/* 怎麼開：三步，一步一句，取代長段說明 */}
               {detail?.odds && (
                 <div className="mt-7">
-                  <p className="mb-3 text-[15px] font-bold text-white">怎麼開</p>
+                  <p className="mb-3 text-[15px] font-bold text-white">
+                    怎麼開
+                  </p>
                   {/* 一張卡分三欄，中間細線隔開；每欄由上往下是步驟編號、圖示（禮物、盒子、酒瓶）、一句話 */}
                   <div className="flex rounded-[16px] bg-white/[0.06] px-1 py-4">
                     {detail.odds.steps.map((s, i) => (
                       <Fragment key={s}>
-                        {i > 0 && <div aria-hidden className="w-px shrink-0 bg-white/10" />}
+                        {i > 0 && (
+                          <div
+                            aria-hidden
+                            className="w-px shrink-0 bg-white/10"
+                          />
+                        )}
                         <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5 px-1 text-center">
-                          <span className="text-[12px] tabular-nums text-white/50">{i + 1}</span>
+                          <span className="text-[12px] tabular-nums text-white/50">
+                            {i + 1}
+                          </span>
                           <svg
                             width="26"
                             height="26"
@@ -447,7 +542,9 @@ export default function ProductSheet({
                           >
                             {STEP_ICONS[i]}
                           </svg>
-                          <p className="mt-0.5 whitespace-pre-line text-[13px] leading-[1.4] text-white/90">{s}</p>
+                          <p className="mt-0.5 whitespace-pre-line text-[13px] leading-[1.4] text-white/90">
+                            {s}
+                          </p>
                         </div>
                       </Fragment>
                     ))}
@@ -484,39 +581,41 @@ export default function ProductSheet({
                   </div>
 
                   {detail.highlights.length > 0 && (
-                  <div className="mt-7 rounded-[16px] border border-[#e8eaed] p-[18px]">
-                    {detail.highlightSummary && (
-                      <>
-                        <p className="mb-3.5 text-[13.5px] text-[#a1a5ac]">
-                          {detail.highlightSummary}
-                        </p>
-                        <div className="mb-4 h-px bg-[#eef0f1]" />
-                      </>
-                    )}
-                    <div className="flex">
-                      {detail.highlights.map((h, i) => (
-                        <div
-                          key={h.title}
-                          className="min-w-0 flex-1 px-1.5"
-                          style={{
-                            borderLeft: i === 0 ? "none" : "1px solid #eef0f1",
-                          }}
-                        >
-                          <p className="text-[13.5px] font-bold leading-[1.4] text-gray-800">
-                            {h.title}
+                    <div className="mt-7 rounded-[16px] border border-[#e8eaed] p-[18px]">
+                      {detail.highlightSummary && (
+                        <>
+                          <p className="mb-3.5 text-[13.5px] text-[#a1a5ac]">
+                            {detail.highlightSummary}
                           </p>
-                          <p className="mt-1.5 text-[13px] text-[#a1a5ac]">
-                            {h.sub}
-                          </p>
-                        </div>
-                      ))}
+                          <div className="mb-4 h-px bg-[#eef0f1]" />
+                        </>
+                      )}
+                      <div className="flex">
+                        {detail.highlights.map((h, i) => (
+                          <div
+                            key={h.title}
+                            className="min-w-0 flex-1 px-1.5"
+                            style={{
+                              borderLeft:
+                                i === 0 ? "none" : "1px solid #eef0f1",
+                            }}
+                          >
+                            <p className="text-[13.5px] font-bold leading-[1.4] text-gray-800">
+                              {h.title}
+                            </p>
+                            <p className="mt-1.5 text-[13px] text-[#a1a5ac]">
+                              {h.sub}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
                   )}
 
-                  {/* 白底灰線，跟上面那張重點卡同一種框，兩張才像同一套；
-                      內容來源的說明不放在卡裡，跟其他注意事項一起收到頁面最後 */}
-                  <div className="mt-7 rounded-[16px] border border-[#e8eaed] p-[18px]">
+                  {/* 淺灰塊，跟票券那幾塊同一個底色：都是「補充說明」這一類的東西，
+                      不該一個有框一個有底，看起來像兩套系統。
+                      內容來源的說明不放在塊裡，跟其他注意事項一起收到頁面最後 */}
+                  <div className="mt-7 rounded-[16px] bg-[#f7f8f9] p-4">
                     <p className="mb-3 text-[15px] font-bold text-gray-800">
                       大家怎麼說
                     </p>
@@ -529,7 +628,7 @@ export default function ProductSheet({
                           {detail.reviewTags.map((t) => (
                             <span
                               key={t}
-                              className="rounded-full bg-[#f1f3f5] px-3.5 py-1.5 text-[13px] text-gray-800"
+                              className="rounded-full bg-white px-3.5 py-1.5 text-[13px] text-gray-800"
                             >
                               {t}
                             </span>
@@ -592,11 +691,27 @@ export default function ProductSheet({
                 </Note>
               )}
               {/* 盲盒的機率說明、交易與酒類警語：跟其他注意事項一起放在最下面 */}
-              {detail?.odds && [detail.odds.note, ...detail.odds.legal].map((line, i) => (
-                <Note key={line} className={i === 0 ? "mt-6" : "mt-1.5"}>
-                  {line}
-                </Note>
-              ))}
+              {detail?.odds &&
+                [detail.odds.note, ...detail.odds.legal].map((line, i) => (
+                  <Note key={line} className={i === 0 ? "mt-6" : "mt-1.5"}>
+                    {line}
+                  </Note>
+                ))}
+
+              {/* 延伸商品：看完一個還有下一個。
+                  放在最後、在注意事項下面，是因為它不是這個商品的資訊，
+                  是「看完了要去哪」的出口。點進去接在這一串後面，
+                  往回滑就回得到剛剛那個，所以可以一直逛不會迷路。
+                  深色的藏酒盒頁另有一套視覺，這一區先不進去 */}
+              {!dark && (
+                <RelatedGrid
+                  cards={relatedCards(
+                    card,
+                    trail.map((t) => t.id),
+                  )}
+                  onOpen={openRelated}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -653,7 +768,9 @@ export default function ProductSheet({
             <button
               onClick={() => onToggleCart(card)}
               className={`flex h-11 flex-1 items-center justify-center rounded-full border-[1.5px] text-[15px] font-semibold ${
-                dark ? "border-white text-white" : "border-gray-800 text-gray-800"
+                dark
+                  ? "border-white text-white"
+                  : "border-gray-800 text-gray-800"
               }`}
             >
               加入購物車
@@ -671,7 +788,9 @@ export default function ProductSheet({
       {/* 酒款細節頁：從盲盒盒內點酒打開，蓋在整個細節頁上面，返回就回到盲盒 */}
       {wineId &&
         (() => {
-          const pool = BLIND_BOXES.flatMap((b) => b.pool).find((w) => w.id === wineId);
+          const pool = BLIND_BOXES.flatMap((b) => b.pool).find(
+            (w) => w.id === wineId,
+          );
           const detailOfWine = WINE_DETAILS[wineId];
           const photo = detail?.odds?.tiers
             .flatMap((t) => t.wines)
@@ -690,6 +809,57 @@ export default function ProductSheet({
         })()}
     </>,
     frame,
+  );
+}
+
+// 延伸商品的格子：兩欄、直式、沒有按鈕。
+//
+// 用兩欄不用橫滑：橫滑要換一個手勢，而人逛到這裡已經在往下捲了，
+// 讓他繼續捲就好。兩欄也看得到比較多個，一眼掃得過去。
+function RelatedGrid({
+  cards,
+  onOpen,
+}: {
+  cards: RecCard[];
+  onOpen: (card: RecCard) => void;
+}) {
+  if (cards.length === 0) return null;
+  return (
+    <>
+      {/* 這一區不是這個商品的資訊，是看完之後的出口，所以不能只是空一段：
+          用一條通到兩邊的粗灰帶把頁面切斷，上面那些講完了，下面是另一件事。
+          細線不夠，細線讀起來還是同一篇裡的分段 */}
+      <div className="-mx-5 mt-8 h-2.5 bg-[#eceef1]" />
+      <div className="mt-6">
+        <p className="mb-3 text-[15px] font-bold text-gray-800">還有這些</p>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-5">
+          {cards.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => onOpen(c)}
+              className="flex flex-col gap-2 text-left"
+            >
+              <div className="aspect-square w-full overflow-hidden rounded-[12px] bg-[#f0f2f5]">
+                {c.image && (
+                  <img
+                    src={c.image}
+                    alt={c.name}
+                    className="size-full object-cover"
+                  />
+                )}
+              </div>
+              {/* 品名留滿兩行：名字長短不一的時候價格才會對齊成一列 */}
+              <p className="line-clamp-2 min-h-[40px] text-[14px] leading-[20px] text-gray-800">
+                {c.name}
+              </p>
+              <p className="text-[15px] font-semibold leading-5 text-gray-800">
+                NT${c.price.toLocaleString()}
+              </p>
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }
 

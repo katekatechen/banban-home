@@ -96,6 +96,32 @@ export const WINE_PICKS = [
     image: "/figma/product-redwine.png",
     tag: "NEW",
   },
+  // 下面這幾支是給對話裡「其他選擇」那一排用的：同個價位帶、
+  // 拿來比較用，不是每一支都要有自己的推薦理由
+  {
+    id: "glenfiddich-12",
+    name: "格蘭菲迪 12 年單一麥芽",
+    subtitle: "2025 威士忌",
+    price: 1180,
+    image: "/figma/product-whisky3.png",
+    tag: "",
+  },
+  {
+    id: "bowmore-12",
+    name: "波摩 12 年單一麥芽",
+    subtitle: "2025 威士忌",
+    price: 1280,
+    image: "/figma/product-whisky4.png",
+    tag: "",
+  },
+  {
+    id: "faiveley-bourgogne",
+    name: "費維利酒莊 武若園特級紅酒",
+    subtitle: "2024 紅酒",
+    price: 880,
+    image: "/figma/product-wine-collection.png",
+    tag: "",
+  },
 ];
 
 export const RATE_FORECAST_POOL = 52000;

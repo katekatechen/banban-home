@@ -103,6 +103,14 @@ const SUGGESTION_POOL = [
     prompt: "我想看住宿券",
     label: "最近有想去住一晚的地方嗎？",
   },
+  // 第三個放酒：點了直接出商品，不先問預算。
+  // 這三個標籤是給還沒想好要幹嘛的人看的，問句問下去就又多一層，
+  // 不如直接把東西端出來，想收斂再往下聊
+  {
+    key: "wine-gift",
+    prompt: "我想看看酒",
+    label: "想找支酒送人嗎？",
+  },
   { key: "how-to-earn", prompt: "如何開始領取回饋", label: "如何開始領取回饋" },
   {
     key: "is-cash",
@@ -969,10 +977,19 @@ export default function V13HomePage() {
 
     if (stage === "await_wine_budget") {
       setStage("done");
+      // 先收斂到一支，講清楚為什麼，這一支才有按鈕。
+      // 其他的放到下面那一排橫滑，想逛再逛：一次攤開五支等於沒有建議
       await pushBot({
-        text: "了解，那我幫你留了這支，送禮質感很夠，也是我常推薦的一支：",
+        text: "這個預算我最推這支。雪莉桶的甜香很明顯，不用懂酒也喝得出來，瓶身跟外盒拿去送人不會失禮，是我回購最多次的一支：",
         cards: [wineCard(0)],
       });
+      await pushBot(
+        {
+          text: "同個價位還有這幾支，想比較可以往右滑：",
+          browseCards: WINE_PICKS.slice(1).map((_, i) => wineCard(i + 1)),
+        },
+        600,
+      );
       return;
     }
 
@@ -1052,6 +1069,27 @@ export default function V13HomePage() {
         cards: NOODLE_PICKS.slice(1),
       });
       await pushBot({ text: "喜歡的都可以勾起來，一起加入購物車：" }, 400);
+      return;
+    }
+
+    // 從標籤進來的：不問預算，直接給一支推薦加一排可以逛的。
+    // 預算是人自己說要收斂的時候才需要問，一開口就問等於擋在東西前面
+    if (text.includes("看看酒")) {
+      await pushBot({
+        text: "送人或自己喝都好找。先給你我最常推薦的這支，雪莉桶的甜香很明顯，不用懂酒也喝得出來，外盒拿去送人也不會失禮：",
+        cards: [wineCard(0)],
+      });
+      await pushBot(
+        {
+          text: "其他幾支也很適合送禮，想比較可以往右滑：",
+          browseCards: WINE_PICKS.slice(1).map((_, i) => wineCard(i + 1)),
+        },
+        600,
+      );
+      await pushBot(
+        { text: "有想抓的預算或喝的人的口味，跟我說我再幫你縮小範圍。" },
+        400,
+      );
       return;
     }
 
@@ -2263,6 +2301,7 @@ function ChatMessage({
   }
 
   const cards = message.cards ?? [];
+  const browseCards = message.browseCards ?? [];
   const voucherCards = (message.voucherIds ?? [])
     .map(voucherCardOf)
     .filter((c): c is RecCard => Boolean(c));
@@ -2274,7 +2313,9 @@ function ChatMessage({
         </p>
       )}
       {cards.length > 0 && (
-        <div className="flex flex-col gap-3">
+        // 商品不再是一張張浮在對話上的卡，是這則訊息的一部分：
+        // 沒有外框、不另外給底色，中間用一條細線分段
+        <div className="flex flex-col divide-y divide-[#eef0f2]">
           {cards.map((c, i) => (
             <ProductCard
               cart={cart}
@@ -2287,8 +2328,14 @@ function ChatMessage({
           ))}
         </div>
       )}
+      {browseCards.length > 0 && (
+        <BrowseRow
+          cards={browseCards}
+          onOpen={(i) => onOpen(browseCards, i)}
+        />
+      )}
       {voucherCards.length > 0 && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col divide-y divide-[#eef0f2]">
           {voucherCards.map((card, i) => (
             // 票券跟商品完全一樣：同一張卡、同一個細節頁，左右滑也能翻同一則訊息裡的其他張
             <ProductCard
@@ -2311,10 +2358,70 @@ function ChatMessage({
   );
 }
 
-// 聊天商品卡照 Figma 1710:6039（chat-prd-card）：左邊 96 的方圖、右邊品名最多兩行、
-// 一行灰色說明，最後一列是價格跟「加入購物車／購買」兩顆按鈕。價格長到擠不下時
+// 「其他選擇」那一排：直式卡、往右滑。
+//
+// 用在「這幾支都可以，你看看喜歡哪個」的時候，不是用在推薦。橫滑把第一張
+// 跟最後一張擺在同一個高度，等於說它們一樣好，所以真正要推的那支不放這裡，
+// 放上面那張有理由、有按鈕的卡。這一排沒有按鈕：這裡是逛，不是買。
+//
+// 左右用負邊距頂到螢幕邊，最後一張會被畫面切掉一半：右邊還有東西這件事
+// 只能靠那個切口講，切不到邊就等於把後面的藏起來
+function BrowseRow({
+  cards,
+  onOpen,
+}: {
+  cards: RecCard[];
+  onOpen: (index: number) => void;
+}) {
+  return (
+    // scroll-pl-4：不加的話 snap 會把第一張對齊到容器邊，
+    // 連帶把左邊那 16 的留白捲掉，第一張就黏在螢幕邊上
+    <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-pl-4 gap-3 overflow-x-auto px-4">
+      {cards.map((c, i) => (
+        <button
+          key={c.id}
+          onClick={() => onOpen(i)}
+          className="flex w-[136px] shrink-0 snap-start flex-col gap-2 text-left"
+        >
+          <div className="aspect-square w-full overflow-hidden rounded-[12px] bg-[#f0f2f5]">
+            {c.image && (
+              <img
+                src={c.image}
+                alt={c.name}
+                className="size-full object-cover"
+              />
+            )}
+          </div>
+          {/* 品名留滿兩行的高度：名字長短不一的時候，底下的價格才會對齊成一列。
+              不對齊的話一排卡看起來像被風吹亂的，而且比價要上下找 */}
+          <div className="flex flex-col gap-0.5">
+            <p className="line-clamp-2 min-h-[40px] text-[14px] leading-[20px] text-gray-800">
+              {c.name}
+            </p>
+            {c.subtitle && (
+              <p className="truncate text-[13px] leading-[18px] text-gray-400">
+                {c.subtitle}
+              </p>
+            )}
+          </div>
+          <p className="text-[15px] font-semibold leading-5 text-gray-800">
+            NT${c.price.toLocaleString()}
+          </p>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// 聊天商品：左邊 96 的方圖、右邊品名最多兩行、一行灰色說明，
+// 最後一列是價格跟「加入購物車／購買」兩顆按鈕。價格長到擠不下時
 // 按鈕整組換到下一行（價格列可換行、按鈕組有最小寬度）。
-// 點卡片其他地方打開商品細節頁，兩顆按鈕各自擋掉冒泡
+//
+// 外框拿掉了。有框的時候每一項都長得像商品頁的縮圖，一次列兩三個
+// 就變成型錄；拆掉框、改用分隔線分段之後，商品讀起來是這段話的一部分，
+// 講的人還在，只是順手把東西擺出來。按鈕留著：我們跟純聊天的 AI 不一樣，
+// 看上了就能直接買，這條路不該為了版面乾淨而變長。
+// 點其他地方打開商品細節頁，兩顆按鈕各自擋掉冒泡
 function ProductCard({
   card,
   cart,
@@ -2337,7 +2444,7 @@ function ProductCard({
       onKeyDown={(e) => {
         if (e.key === "Enter") onOpen();
       }}
-      className="flex cursor-pointer items-center gap-3 overflow-hidden rounded-[16px] border border-[#e5e7eb] bg-white p-3"
+      className="flex cursor-pointer items-center gap-3 overflow-hidden py-3"
     >
       <div
         data-product-image
