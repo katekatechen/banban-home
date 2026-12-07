@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import type { RecCard } from "../_lib/chat-storage";
 import { EASING, PAGE_TRANSITION_MS } from "../_lib/page-transition";
 import { PRODUCT_DETAILS } from "../_lib/product-details";
-import { getVoucher } from "../_lib/vouchers";
+import { expiryLabel, getVoucher } from "../_lib/vouchers";
+import VoucherWhereBody from "./VoucherWhere";
 import {
   BLIND_BOXES,
   blindBoxDetail,
@@ -649,32 +650,29 @@ export default function ProductSheet({
                 </>
               )}
 
-              {/* 票券的內容：使用說明、適用範圍、有效期限，一塊一張淺灰卡 */}
+              {/* 票券的內容：使用說明、適用範圍、有效期限、退訂規定，一塊一張淺灰卡。
+                  使用說明是 3TEZ 的商品說明原文，整段照搬：拆不出「粗體標題：說明」
+                  那種結構，硬拆就變成我們自己編的摘要，跟他們的原文對不起來。
+                  原文自己的換行要留著，不然會變成一面讀不下去的灰牆。
+                  退訂規定放在買之前講，不是等人想退的時候才說 */}
               {voucher && (
                 <div className="mt-6 flex flex-col gap-3">
                   <VoucherBlock title="使用說明">
-                    <ul className="flex flex-col gap-2">
-                      {voucher.terms.map((t) => (
-                        <li
-                          key={t.title}
-                          className="flex gap-1.5 text-[14px] leading-[22px] text-gray-600"
-                        >
-                          <span aria-hidden>•</span>
-                          <span>
-                            {t.title}：{t.sub}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
+                    <p className="whitespace-pre-line text-[14px] leading-[22px] text-gray-600">
+                      {voucher.terms}
+                    </p>
                   </VoucherBlock>
                   <VoucherBlock title="適用範圍">
-                    <p className="text-[14px] leading-[22px] text-gray-600">
-                      {voucher.where}
-                    </p>
+                    <VoucherWhereBody where={voucher.where} />
                   </VoucherBlock>
                   <VoucherBlock title="有效期限">
                     <p className="text-[14px] leading-[22px] text-gray-600">
-                      {voucher.expiresAt} 前使用完畢
+                      {expiryLabel(voucher.expiry)}
+                    </p>
+                  </VoucherBlock>
+                  <VoucherBlock title="退訂規定">
+                    <p className="text-[14px] leading-[22px] text-gray-600">
+                      {voucher.refundPolicy}
                     </p>
                   </VoucherBlock>
                 </div>

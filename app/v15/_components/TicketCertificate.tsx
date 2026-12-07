@@ -15,7 +15,8 @@ import {
   useTickets,
 } from "../_lib/orders";
 import { EASING, PAGE_TRANSITION_MS } from "../_lib/page-transition";
-import { getVoucher, voucherTitle } from "../_lib/vouchers";
+import { expiryLabel, getVoucher, voucherTitle } from "../_lib/vouchers";
+import VoucherWhereBody from "./VoucherWhere";
 
 // 票券憑證頁：一張票券一頁。從訂單詳情點某一張票券進來，由右往左推上去。
 //
@@ -74,31 +75,51 @@ export default function TicketCertificate({
   // 狀態由 ticketState 判，過期跟訂單取消也算不能用，不是只看有沒有核銷
   const state = ticket ? ticketState(ticket) : "usable";
   const usable = state === "usable";
+  // 開立中：付款完成了，3TEZ 還沒把票開出來。這時候什麼都還沒有，
+  // 序號、到期日都還沒定下來，所以不能開啟，也不給再買一次
+  const issuing = state === "issuing";
   const stateLabel =
-    state === "used" ? "已核銷" : state === "expired" ? "已過期" : "已失效";
+    state === "issuing"
+      ? "開立中"
+      : state === "used"
+        ? "已核銷"
+        : state === "expired"
+          ? "已過期"
+          : "已失效";
   // 失效的票都給再買，取消的也給：取消可能是我們取消的（缺貨、付款失敗），
   // 那種人本來就想要這張券卻沒拿到，補救的需求比用過的人更強。自己取消的人
   // 忽略一顆次要按鈕的代價很小，把需要補救的人留在死胡同的代價大。
   // 只有券本身下架了不給，不然會把人帶到一個買不到的地方
-  const canRebuy = !!onRebuy && !!voucher && !usable && !!getVoucher(voucher.id);
+  const canRebuy =
+    !!onRebuy && !!voucher && !usable && !issuing && !!getVoucher(voucher.id);
 
   // 標題底下那一行，規則跟列表完全一樣：狀態名由右上角的標籤講，
   // 這裡只講時間。同一張票在列表跟這一頁看到的那行字是同一句，
   // 點進來不用重新找自己在看什麼
-  const left = ticket ? daysLeft(ticketExpiry(ticket)) : 0;
+  // 到期日不一定有：3TEZ 的期限有「無使用期限」跟「只給一段文字說明」兩種，
+  // 那兩種算不出日期，也就沒有剩幾天、沒有過期，直接把商品頁那句話搬過來
+  const expiry = ticket ? ticketExpiry(ticket) : undefined;
+  const expiryNote = expiry
+    ? `${expiry} 到期`
+    : voucher
+      ? expiryLabel(voucher.expiry)
+      : "";
+  const left = daysLeft(expiry);
   const expiring = usable && left <= EXPIRING_DAYS;
   const note =
-    state === "used"
-      ? `${ticket?.usedAt ?? ""} 於門市核銷`
-      : state === "expired"
-        ? `${ticket ? ticketExpiry(ticket) : ""} 到期`
-        : state === "voided"
-          ? ticket?.refunded
-            ? "這張票券已退訂"
-            : "這筆訂單已取消"
-          : expiring
-            ? `剩 ${Math.max(left, 0)} 天・${ticket ? ticketExpiry(ticket) : ""} 到期`
-            : `${ticket ? ticketExpiry(ticket) : ""} 到期`;
+    state === "issuing"
+      ? "票券開立中，通常幾秒內就好"
+      : state === "used"
+        ? `${ticket?.usedAt ?? ""} 已核銷`
+        : state === "expired"
+          ? `${expiry ?? ""} 已到期`
+          : state === "voided"
+            ? ticket?.refunded
+              ? "這張票券已退訂"
+              : "這筆訂單已取消"
+            : expiring
+              ? `剩 ${Math.max(left, 0)} 天・${expiry} 到期`
+              : expiryNote;
 
   return createPortal(
     <div
@@ -150,33 +171,32 @@ export default function TicketCertificate({
               </span>
             </div>
 
-            {/* 憑證底下的說明都是灰塊，跟上面那張白卡分開 */}
-            <Block>
-              <Info label="適用範圍" value={voucher.where} />
-              <Info label="面額" value={`$${voucher.faceValue.toLocaleString()}`} />
+            {/* 憑證底下的說明都是灰塊，跟上面那張白卡分開。
+                不放面額：面額是把售價講成「原價多少」，我們不走這個敘事。
+                使用說明是 3TEZ 的原文一整段，換行照原文留著 */}
+            <Block title="適用範圍">
+              <VoucherWhereBody where={voucher.where} />
             </Block>
 
             <Block title="使用說明">
-              <ul className="flex flex-col gap-2">
-                {voucher.terms.map((t) => (
-                  <li
-                    key={t.title}
-                    className="flex gap-1.5 text-[14px] leading-[22px] text-gray-600"
-                  >
-                    <span aria-hidden>•</span>
-                    <span>
-                      {t.title}：{t.sub}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <p className="whitespace-pre-line text-[14px] leading-[22px] text-gray-600">
+                {voucher.terms}
+              </p>
             </Block>
           </div>
 
           {/* 置底單一動作：能用的票是「開啟票券」，不能用的票是「再買一次」。
               憑證改成廠商的連結之後，出示這件事就是一個動作，放在詳情頁
               固定的那個位置，不要混在說明裡變成一行字 */}
-          {usable ? (
+          {issuing ? (
+            // 開立中：按鈕留在原位但不能按。拿掉按鈕的話，票開好的那一刻
+            // 底下會突然長出一顆東西，頁面跳一下
+            <div className="shrink-0 bg-white px-5 pb-[calc(16px+env(safe-area-inset-bottom))] pt-2">
+              <div className="flex h-[52px] w-full items-center justify-center rounded-full bg-[#f2f3f5] text-[17px] font-semibold text-[#9aa3af]">
+                票券開立中
+              </div>
+            </div>
+          ) : usable ? (
             <div className="shrink-0 bg-white px-5 pb-[calc(16px+env(safe-area-inset-bottom))] pt-2">
               <button
                 onClick={() => setRedeeming(true)}

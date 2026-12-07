@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { CartItem } from "./chat-storage";
-import { getVoucher, isVoucher } from "./vouchers";
+import { getVoucher, isVoucher, resolveExpiry } from "./vouchers";
 
 // 訂單紀錄：結構照現行 App 的訂單紀錄與訂單詳情。
 // 一筆訂單可以有多件商品，電子票券也是其中一種商品，只是多一組兌換碼。
@@ -15,8 +15,6 @@ export type OrderStatus =
   | "processing"
   | "completed"
   | "cancelled"
-  // 票券專屬：整筆取消時已經核銷掉的那幾張退不了，只退未核銷的
-  | "partially_refunded"
   | "refunded"
   | "unavailable";
 
@@ -36,13 +34,15 @@ export type Ticket = {
   voucherId: string;
   // 憑證序號，給店員手動輸入或掃條碼用
   serial: string;
-  status: "unused" | "used";
+  // issuing：付款完成到 3TEZ 真的把票開出來之間的那一小段。
+  // 通常幾秒，慢的時候久一點。這段期間票就該出現在列表上，
+  // 讓人知道東西買到了，只是還不能開
+  status: "issuing" | "unused" | "used";
   // 核銷時間
   usedAt?: string;
-  // 被退訂掉了。退訂是一張一張標的，不是看訂單狀態，
-  // 因為部份退訂的訂單裡還會留著已經核銷的那幾張
-  // 被退掉的憑證。App 裡沒有自助退訂，這個旗標來自客服在後台操作的結果，
-  // 逐張標記：同一筆訂單裡用過的那張不受影響
+  // 被退訂掉了。退訂的單位是「同一個商品還沒用掉的那一整組」，
+  // 不會只退其中一張，所以同一筆訂單裡已經核銷的那幾張不受影響，
+  // 旗標還是逐張標記。App 裡沒有自助退訂，這來自客服在後台操作的結果
   refunded?: boolean;
   // 這一張自己的到期日。3TEZ 那邊很多券是「購買當日起算 N 天」，
   // 所以到期日是跟著票走的，不是跟著商品走；沒填才回頭用商品的
@@ -81,7 +81,6 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   processing: "進行中",
   completed: "已完成",
   cancelled: "已取消",
-  partially_refunded: "部份退訂",
   refunded: "已退款",
   unavailable: "無法供應",
 };
@@ -92,7 +91,6 @@ export const STATUS_STYLE: Record<OrderStatus, { bg: string; text: string }> = {
   processing: { bg: "#1e2939", text: "#ffffff" },
   completed: { bg: "#00c07f", text: "#ffffff" },
   cancelled: { bg: "#9aa3af", text: "#ffffff" },
-  partially_refunded: { bg: "#9aa3af", text: "#ffffff" },
   refunded: { bg: "#9aa3af", text: "#ffffff" },
   unavailable: { bg: "#9aa3af", text: "#ffffff" },
 };
@@ -128,12 +126,13 @@ let orders: Order[] = [
     cardLast4: "4242",
     ...BUYER,
   },
-  // 票券加實體商品的混單：實體的還在等出貨，所以整筆是「處理中」，
-  // 但只要有票券就不給自己取消，用來看那句客服說明長什麼樣
+  // 純票券的訂單：票券與實體商品分開結帳，所以不會有混在一起的那種。
+  // 一次買三張，用來看同一筆開出多張票、以及訂單詳情的「查看票券」。
+  // 票開完這筆就結束了，沒有出貨這一段，所以是「已完成」不是「進行中」
   {
     id: "GO-20261121-330915",
     date: "2026-11-21",
-    status: "processing",
+    status: "completed",
     items: [
       {
         id: "sbux-tall",
@@ -142,6 +141,20 @@ let orders: Order[] = [
         price: 150,
         qty: 3,
       },
+    ],
+    subtotal: 450,
+    shipping: 0,
+    rewardUsed: 0,
+    payment: "card",
+    cardLast4: "4242",
+    ...BUYER,
+  },
+  // 同一天買的實體商品另成一筆，還在等出貨
+  {
+    id: "GO-20261121-884102",
+    date: "2026-11-21",
+    status: "processing",
+    items: [
       {
         id: "illy-milk-frother",
         name: "illy 意利 MilkProder 牛奶起泡器",
@@ -149,7 +162,7 @@ let orders: Order[] = [
         qty: 1,
       },
     ],
-    subtotal: 2796,
+    subtotal: 2346,
     shipping: 0,
     rewardUsed: 0,
     payment: "card",
@@ -161,7 +174,7 @@ let orders: Order[] = [
     // 整筆變「部份退訂」。App 這邊不會有人按出這個狀態，只負責顯示
     id: "GO-20261128-470512",
     date: "2026-11-28",
-    status: "partially_refunded",
+    status: "refunded",
     items: [
       {
         id: "sbux-bogo",
@@ -308,12 +321,14 @@ let tickets: Ticket[] = [
     status: "used",
     usedAt: "2026/11/22 08:40",
   },
+  // 快到期的示範：到期日寫在票上，蓋過商品本身的日期
   {
     id: "T-330915-2",
     orderId: "GO-20261121-330915",
     voucherId: "sbux-tall",
     serial: "6620 1847 3309 5521",
     status: "unused",
+    expiresAt: "2026/12/17",
   },
   {
     id: "T-330915-3",
@@ -361,8 +376,8 @@ let tickets: Ticket[] = [
     status: "used",
     usedAt: "2026/11/29 09:14",
   },
-  // 客服退掉的那張：逐張標記，不是看訂單狀態推算，
-  // 因為同一筆裡用過的那張還是「已核銷」，不能被整筆蓋成失效
+  // 客服退掉的那張：退的是同一個商品還沒用掉的整組，
+  // 同一筆裡已經核銷的那張不受影響，所以還是「已核銷」
   {
     id: "T-470512-2",
     orderId: "GO-20261128-470512",
@@ -400,12 +415,19 @@ export const getTicket = (id: string) => tickets.find((t) => t.id === id);
 export const ticketUrl = (t: Ticket) =>
   `/v15/redeem?code=${t.serial.replace(/\s/g, "")}`;
 
-// 票券的到期日來自票券本身的商品（票券只記序號跟狀態）
-export const ticketExpiry = (t: Ticket) =>
-  t.expiresAt ?? getVoucher(t.voucherId)?.expiresAt ?? "";
+// 這張票的到期日。3TEZ 的期限有四種寫法，只有「固定日期」跟「購買後 N 天」
+// 算得出日期；「無使用期限」跟「只給一段文字說明」算不出來，回 undefined。
+// 不要用空字串代替：沒有日期跟日期是今天差很多
+export const ticketExpiry = (t: Ticket): string | undefined => {
+  if (t.expiresAt) return t.expiresAt;
+  const e = getVoucher(t.voucherId)?.expiry;
+  return e && e.kind === "date" ? e.date : undefined;
+};
 
-// 還剩幾天到期。負數代表已經過期
-export function daysLeft(expiresAt: string, now = new Date()) {
+// 還剩幾天到期。負數代表已經過期；沒有到期日的回 Infinity，
+// 這樣「快到期」「已過期」這兩個判斷對它們永遠不成立
+export function daysLeft(expiresAt: string | undefined, now = new Date()) {
+  if (!expiresAt) return Infinity;
   const [y, m, d] = expiresAt.split("/").map(Number);
   if (!y || !m || !d) return Infinity;
   const end = new Date(y, m - 1, d).getTime();
@@ -417,16 +439,24 @@ export function daysLeft(expiresAt: string, now = new Date()) {
   return Math.round((end - today) / 86400000);
 }
 
-// 剩 30 天以內才叫快到期：再早提醒就變成每天都在喊
-export const EXPIRING_DAYS = 30;
+// 剩 14 天以內才叫快到期：再早提醒就變成每天都在喊。
+// 住宿與餐飲其實需要更長的前置時間（要訂房、要訂位），之後可以依類型給不同天數
+export const EXPIRING_DAYS = 14;
 
 // 票券實際的狀態。存的只有「有沒有核銷」，另外兩種是算出來的：
 // 過期是看到期日，失效是看它那筆訂單有沒有被取消或退款——
 // 訂單退掉了票當然不能用，這條規則放在這裡，畫面各處就不會各判各的
-export type TicketState = "usable" | "used" | "expired" | "voided";
+export type TicketState =
+  | "issuing"
+  | "usable"
+  | "used"
+  | "expired"
+  | "voided";
 
 export function ticketState(t: Ticket): TicketState {
-  // 已經核銷的票先判：部份退訂的訂單裡，用掉的那幾張仍然是「已核銷」，
+  // 還在開立就不用往下判了：沒有序號、沒有到期日，什麼都還沒成立
+  if (t.status === "issuing") return "issuing";
+  // 已經核銷的票先判：整組退訂的訂單裡，用掉的那幾張仍然是「已核銷」，
   // 不該被訂單狀態蓋成「已失效」，不然使用紀錄就不見了
   if (t.status === "used") return "used";
   const order = getOrder(t.orderId);
@@ -439,8 +469,14 @@ export function ticketState(t: Ticket): TicketState {
   return "usable";
 }
 
+// 正在開立的那幾張。排在可使用那一組的最上面：剛買的最該先看到
+export const issuingTickets = () =>
+  tickets.filter((t) => ticketState(t) === "issuing");
+
 // 還能用的票券，依到期日排序——票券清單跟訂單最大的差別就在這裡，
-// 訂單只能依購買日排，答不了「哪一張快過期了」
+// 訂單只能依購買日排，答不了「哪一張快過期了」。
+// 沒有到期日的（無期限、只有文字說明）排在最後面，不是排最前面：
+// 它們永遠不急，插在快到期的前面只會擋路
 export const usableTickets = () =>
   tickets
     .filter((t) => ticketState(t) === "usable")
@@ -449,7 +485,10 @@ export const usableTickets = () =>
 // 已失效：核銷掉的、過期的、訂單被取消的都收在這裡，新的排前面
 export const deadTickets = () =>
   tickets
-    .filter((t) => ticketState(t) !== "usable")
+    .filter((t) => {
+      const s = ticketState(t);
+      return s !== "usable" && s !== "issuing";
+    })
     .sort((a, b) => daysLeft(ticketExpiry(b)) - daysLeft(ticketExpiry(a)));
 
 export const usableTicketCount = () => usableTickets().length;
@@ -457,6 +496,10 @@ export const usableTicketCount = () => usableTickets().length;
 // 快到期而且還沒用的那幾張，首頁的提示用這個
 export const expiringTickets = () =>
   usableTickets().filter((t) => daysLeft(ticketExpiry(t)) <= EXPIRING_DAYS);
+
+// 這筆訂單開出來的票裡，還在開立中的有幾張
+export const issuingCountOfOrder = (orderId: string) =>
+  ticketsOfOrder(orderId).filter((t) => t.status === "issuing").length;
 
 // 給 tabbar 紅點與帳號頁用：回傳數字（不是陣列），
 // useSyncExternalStore 的快照每次都要是同一個東西，回陣列會每次都不一樣
@@ -531,7 +574,9 @@ const today = () => {
 };
 
 // 結帳完成：把結掉的那幾件變成一筆訂單。
-// 票券當場就開兌換碼，實體商品沒有碼，狀態留在進行中等出貨
+//
+// 票券與實體商品分開結帳，一筆訂單只會有其中一種，所以這裡不處理混合的情況。
+// 票券付完款會先以「開立中」出現在我的票券，等 3TEZ 真的把票開出來才能用
 export function placeOrder(
   items: CartItem[],
   opts: { shipping: number; rewardUsed: number },
@@ -560,7 +605,8 @@ export function placeOrder(
     ...BUYER,
   };
   orders = [order, ...orders];
-  // 買幾張就開幾張票券，各自一組序號
+  // 買幾張就開幾張票券，各自一組序號。先全部是「開立中」：
+  // 序號跟到期日都是 3TEZ 那邊給的，這一刻還沒有
   const fresh: Ticket[] = [];
   items
     .filter((it) => isVoucher(it.card.id))
@@ -571,14 +617,35 @@ export function placeOrder(
           orderId: order.id,
           voucherId: it.card.id,
           serial: makeCode(),
-          status: "unused",
+          status: "issuing",
         });
       }
     });
   tickets = [...fresh, ...tickets];
   emit();
+  // 模擬 3TEZ 開票：幾秒之後這幾張才真的可以用，到期日也是這時候才定下來
+  if (fresh.length > 0) {
+    const ids = fresh.map((t) => t.id);
+    const purchasedAt = new Date();
+    window.setTimeout(() => {
+      tickets = tickets.map((t) => {
+        if (!ids.includes(t.id)) return t;
+        const v = getVoucher(t.voucherId);
+        return {
+          ...t,
+          status: "unused" as const,
+          expiresAt: v ? resolveExpiry(v.expiry, purchasedAt) : undefined,
+        };
+      });
+      emit();
+    }, ISSUING_MS);
+  }
   return order;
 }
+
+// 開票要等多久。真的接上去是看 3TEZ 回得多快，prototype 固定演這麼久，
+// 久到看得見這個狀態，又不會久到像當掉
+const ISSUING_MS = 2600;
 
 export const orderTotal = (o: Order) => o.subtotal + o.shipping;
 export const orderPaid = (o: Order) => orderTotal(o) - o.rewardUsed;

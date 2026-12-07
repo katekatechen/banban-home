@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import Cart from "../_components/Cart";
+import Cart, { type CartMode } from "../_components/Cart";
 import Checkout from "../_components/Checkout";
 import ProductSheet from "../_components/ProductSheet";
 import StatusBar from "../_components/StatusBar";
@@ -22,13 +22,8 @@ import { greetingOf, knownTime, resolveTime } from "../_lib/time-of-day";
 import { HOME_RESET_EVENT } from "../_components/TabBar";
 import { EASING } from "../_lib/page-transition";
 import { setTopTint } from "../_lib/top-tint";
-import { daysLeft, expiringTickets, placeOrder } from "../_lib/orders";
-import {
-  getVoucher,
-  isVoucher,
-  voucherCardOf,
-  voucherTitle,
-} from "../_lib/vouchers";
+import { placeOrder } from "../_lib/orders";
+import { isVoucher, voucherCardOf } from "../_lib/vouchers";
 import {
   genId,
   loadChat,
@@ -143,7 +138,7 @@ let returningUser = false;
 
 // 首頁大標欄位：同一時間只放一件事。要放哪一則由後端排好序給一則，前端只負責顯示；
 // 有放東西（大標下方有 CTA）時「你可能想知道」收合。prototype 用網址 ?reminder= 切換情境
-type ReminderKey = "pay" | "kyc" | "referral" | "ticket";
+type ReminderKey = "pay" | "kyc" | "referral";
 let reminderKey: ReminderKey | null = null;
 const REMINDERS: Record<
   ReminderKey,
@@ -167,13 +162,8 @@ const REMINDERS: Record<
     cta: "去驗證",
     href: "/v15/account",
   },
-  // 票券快到期：標題跟說明會被下面的實際票券覆寫，這裡只是預設字
-  ticket: {
-    title: "你有票券快到期",
-    sub: "再不用就過期了，到「我的票券」看一下",
-    cta: "看我的票券",
-    href: "/v15/tickets",
-  },
+  // 票券快到期的那一則先不做：第一版只在我的票券列表上把「剩 N 天」變色，
+  // 聊天頁的提醒與推播之後再說
 };
 
 const RETURNING_SUGGESTIONS: typeof SUGGESTION_POOL = [
@@ -289,8 +279,7 @@ export default function V13HomePage() {
   const [signup, setSignup] = useState(false);
   const [returning, setReturning] = useState(returningUser);
   const [reminder, setReminder] = useState<ReminderKey | null>(
-    // 後端給的那一則優先；沒有的話，手上有快到期的票券就提醒票券
-    () => reminderKey ?? (expiringTickets().length > 0 ? "ticket" : null),
+    () => reminderKey ?? null,
   );
   // 點「看看新的 AIFIAN」才打開的改版公告卡
   const [announce, setAnnounce] = useState(false);
@@ -400,6 +389,10 @@ export default function V13HomePage() {
   const addedIds = cart.map((it) => it.card.id);
   // 點右上角購物車先開購物車頁，從那裡才進結帳（跟現行 App 一樣）
   const [cartOpen, setCartOpen] = useState(false);
+  // 購物車選好的那一組，帶進結帳頁當預設
+  const [checkoutMode, setCheckoutMode] = useState<CartMode | undefined>();
+  // 直接結帳時只勾那一件；從購物車進來就是 undefined，照購物車的勾選走
+  const [checkoutOnly, setCheckoutOnly] = useState<string | undefined>();
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   // 購物車是空的就不顯示右上角的購物車按鈕；第一件商品飛過去的途中先讓它
   // 淡入，商品才有地方落下（按鈕一直佔著位置、只是透明，飛行終點量得到）
@@ -478,7 +471,11 @@ export default function V13HomePage() {
     setCart((c) =>
       c.some((it) => it.card.id === card.id) ? c : addToCart(c, card),
     );
-    setSheet(null);
+    // 細節頁不收：結帳頁疊在上面，返回就回到剛才在看的那一件。
+    // 「直接結帳」是衝著這一件來的，所以這次就結它那一種，
+    // 購物車裡另一種的東西原封不動留著
+    setCheckoutMode(isVoucher(card.id) ? "voucher" : "goods");
+    setCheckoutOnly(card.id);
     setCheckoutOpen(true);
   };
 
@@ -1209,27 +1206,10 @@ export default function V13HomePage() {
   // 同意與否不動這一格。打招呼語是進 App 的第一句話，被「尚未開啟」蓋掉的話，
   // 還沒同意的人每次打開都像進到一個壞掉的畫面。沒同意的說明改成貼著輸入列講，
   // 就在真正被擋住的地方
-  // 票券那一則要講是哪一張、剩幾天，所以文案在這裡算，不是寫死在 REMINDERS
-  const expiring = expiringTickets();
-  const firstExpiring = expiring[0];
-  const expiringVoucher = firstExpiring
-    ? getVoucher(firstExpiring.voucherId)
-    : undefined;
-  const ticketCopy =
-    reminder === "ticket" && expiringVoucher
-      ? {
-          title: `你有 ${expiring.length} 張券快到期`,
-          sub: `${voucherTitle(expiringVoucher)}，剩 ${Math.max(
-            daysLeft(expiringVoucher.expiresAt),
-            0,
-          )} 天`,
-        }
-      : null;
-
   const hero = reminder
     ? {
-        title: ticketCopy?.title ?? REMINDERS[reminder].title,
-        sub: ticketCopy?.sub ?? REMINDERS[reminder].sub,
+        title: REMINDERS[reminder].title,
+        sub: REMINDERS[reminder].sub,
         cta: REMINDERS[reminder].cta,
         onCta: () => {
           const r = REMINDERS[reminder];
@@ -1878,8 +1858,9 @@ export default function V13HomePage() {
         <Cart
           cart={cart}
           onCartChange={setCart}
-          onCheckout={() => {
-          setCartOpen(false);
+          onCheckout={(mode, onlyId) => {
+          setCheckoutMode(mode);
+          setCheckoutOnly(onlyId);
           setCheckoutOpen(true);
           }}
           onClose={() => setCartOpen(false)}
@@ -1890,18 +1871,26 @@ export default function V13HomePage() {
       {checkoutOpen && (
         <Checkout
           cart={cart}
+          initialMode={checkoutMode}
+          onlyId={checkoutOnly}
           onCartChange={setCart}
+          // 從哪一頁進來就回哪一頁：返回是把剛才那一步收回來，
+          // 不是把人送到一個他沒去過的地方。進來的那一層都還在底下
           onClose={() => setCheckoutOpen(false)}
           onPaid={(paidIds, totals) => {
             const paid = cart.filter((it) => paidIds.includes(it.card.id));
             const order = placeOrder(paid, totals);
             setCart((c) => c.filter((it) => !paidIds.includes(it.card.id)));
+            // 付完款，底下疊著的那幾層一起收掉
             setCheckoutOpen(false);
-            // 買的是票券的話，票券當場就開出來了，直接帶去「我的票券」，
+            setCartOpen(false);
+            setSheet(null);
+            // 買的是票券的話就直接帶去「我的票券」：票券還在開立中，
+            // 但人要看得到東西買到了，不是結完帳什麼都沒有。
             // 買完就看得到票、馬上能用（清單依到期日排，不是依剛買的排前面）。
             // 付了多少在訂單紀錄裡找得到，所以這裡用 toast 補一句就好
             if (order.items.some((it) => isVoucher(it.id))) {
-              showToast("訂單已成立，票券開好了");
+              showToast("訂單已成立，票券開立中");
               router.push("/v15/tickets");
             } else {
               showToast("前往付款・訂單已成立");

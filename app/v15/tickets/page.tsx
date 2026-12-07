@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import BackHeader from "../_components/BackHeader";
+import type { CartMode } from "../_components/Cart";
 import Checkout from "../_components/Checkout";
 import ProductSheet from "../_components/ProductSheet";
 import StatusBar from "../_components/StatusBar";
@@ -20,6 +21,7 @@ import {
   daysLeft,
   deadTickets,
   EXPIRING_DAYS,
+  issuingTickets,
   placeOrder,
   ticketExpiry,
   ticketState,
@@ -28,7 +30,13 @@ import {
   type Ticket,
 } from "../_lib/orders";
 import { usePageSlide } from "../_lib/page-transition";
-import { getVoucher, voucherCardOf, voucherTitle } from "../_lib/vouchers";
+import {
+  expiryLabel,
+  getVoucher,
+  isVoucher,
+  voucherCardOf,
+  voucherTitle,
+} from "../_lib/vouchers";
 
 // 我的票券：買來的票券集中在這裡，跟訂單分開。
 //
@@ -52,10 +60,19 @@ export default function TicketsPage() {
   useTickets();
   const [openId, setOpenId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("usable");
+  // ?order=GO-xxx：從訂單詳情的「查看票券」進來，只看那一筆訂單開出來的票。
+  // 不篩的話，買五張的人進來要在整個清單裡自己認哪幾張是這筆訂單的。
+  // 用 window.location.search 不用 useSearchParams()，避免整頁進 Suspense
+  const [orderId, setOrderId] = useState<string | null>(null);
+  useEffect(() => {
+    setOrderId(new URLSearchParams(window.location.search).get("order"));
+  }, []);
   // 再買一張走的是一般購物流程：細節頁、購物車、結帳，跟其他地方同一套
   const [cart, setCart] = useState<CartItem[]>([]);
   const [sheetCard, setSheetCard] = useState<RecCard | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutMode, setCheckoutMode] = useState<CartMode | undefined>();
+  const [checkoutOnly, setCheckoutOnly] = useState<string | undefined>();
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => setCart(loadCart()), []);
   useEffect(() => saveCart(cart), [cart]);
@@ -66,12 +83,20 @@ export default function TicketsPage() {
     window.setTimeout(() => setToast(null), 2200);
   };
 
-  const list = tab === "usable" ? usableTickets() : deadTickets();
+  // 開立中排在可使用那一組的最上面：剛買完進來，第一眼要看到的就是它
+  const all =
+    tab === "usable"
+      ? [...issuingTickets(), ...usableTickets()]
+      : deadTickets();
+  const list = orderId ? all.filter((t) => t.orderId === orderId) : all;
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-white" style={style}>
       <StatusBar />
-      <BackHeader title="我的票券" onBack={() => exit(() => router.back())} />
+      <BackHeader
+        title={orderId ? "這筆訂單的票券" : "我的票券"}
+        onBack={() => exit(() => router.back())}
+      />
 
       <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-10">
         {/* 狀態切換用膠囊，跟訂單紀錄的狀態篩選同一套控制項 */}
@@ -95,6 +120,22 @@ export default function TicketsPage() {
             </button>
           ))}
         </div>
+
+        {/* 篩在某一筆訂單的時候，要給一條回得去看全部的路，
+            不然人會以為自己其他的票不見了 */}
+        {orderId && (
+          <div className="flex items-center justify-between gap-3 px-4 pb-1 pt-1">
+            <p className="min-w-0 flex-1 truncate text-[13px] text-[#9aa3af]">
+              只顯示訂單 {orderId}
+            </p>
+            <button
+              onClick={() => setOrderId(null)}
+              className="shrink-0 text-[13px] font-semibold text-gray-800 underline underline-offset-2"
+            >
+              看全部票券
+            </button>
+          </div>
+        )}
 
         {list.length === 0 ? (
           <p className="px-5 py-[60px] text-center text-[14px] text-[#a1a5ac]">
@@ -139,7 +180,9 @@ export default function TicketsPage() {
           }
           onBuy={(card) => {
             if (!addedIds.includes(card.id)) setCart(addToCart(cart, card));
-            setSheetCard(null);
+            // 細節頁不收：返回就回到剛才在看的那一張券
+            setCheckoutMode(isVoucher(card.id) ? "voucher" : "goods");
+            setCheckoutOnly(card.id);
             setCheckoutOpen(true);
           }}
           onAsk={(card) => {
@@ -154,6 +197,8 @@ export default function TicketsPage() {
       {checkoutOpen && (
         <Checkout
           cart={cart}
+          initialMode={checkoutMode}
+          onlyId={checkoutOnly}
           onCartChange={setCart}
           onClose={() => setCheckoutOpen(false)}
           onPaid={(paidIds, totals) => {
@@ -163,8 +208,9 @@ export default function TicketsPage() {
             );
             setCart(cart.filter((it) => !paidIds.includes(it.card.id)));
             setCheckoutOpen(false);
+            setSheetCard(null);
             // 買完就留在這一頁：新的票券會直接出現在「可使用」最上面
-            showToast("訂單已成立，票券開好了");
+            showToast("訂單已成立，票券開立中");
           }}
         />
       )}
@@ -193,25 +239,32 @@ function TicketCard({
   const v = getVoucher(ticket.voucherId);
   if (!v) return null;
   const state = ticketState(ticket);
-  const dead = state !== "usable";
-  const left = daysLeft(ticketExpiry(ticket));
-  // 日期一律取這張票自己的到期日，不是商品的：同一張券買兩次，到期日可能不同
+  // 開立中不是失效，不該整張變灰；但也還不能用，所以也不是一般可使用的樣子
+  const issuing = state === "issuing";
+  const dead = state !== "usable" && !issuing;
+  // 日期一律取這張票自己的到期日，不是商品的：同一張券買兩次，到期日可能不同。
+  // 三種情況沒有日期：還在開立、無使用期限、期限只給一段文字說明
   const expiresAt = ticketExpiry(ticket);
+  const left = daysLeft(expiresAt);
   const expiring = state === "usable" && left <= EXPIRING_DAYS;
 
   // 每一列自己交代是哪一種狀態、什麼時候，分頁就不用再掛小標題
   const note =
-    state === "used"
-      ? `${ticket.usedAt} 已核銷`
-      : state === "expired"
-        ? `${expiresAt} 已到期`
-        : state === "voided"
-          ? ticket.refunded
-            ? "已退訂"
-            : "訂單已取消，票券失效"
-          : expiring
-            ? `剩 ${Math.max(left, 0)} 天・${expiresAt} 到期`
-            : `${expiresAt} 到期`;
+    state === "issuing"
+      ? "開立中，通常幾秒內就好"
+      : state === "used"
+        ? `${ticket.usedAt} 已核銷`
+        : state === "expired"
+          ? `${expiresAt} 已到期`
+          : state === "voided"
+            ? ticket.refunded
+              ? "已退訂"
+              : "訂單已取消，票券失效"
+            : expiring
+              ? `剩 ${Math.max(left, 0)} 天・${expiresAt} 到期`
+              : expiresAt
+                ? `${expiresAt} 到期`
+                : expiryLabel(v.expiry);
 
   // 票根造型：左邊圖滿版、右邊白色券面，兩塊交界處上下各挖一個圓缺口，
   // 中間一條虛線當撕線。缺口是用兩個 radial-gradient 遮罩把卡片咬掉，

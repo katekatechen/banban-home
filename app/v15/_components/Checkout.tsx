@@ -34,11 +34,19 @@ const LINK = "text-[15px] font-semibold text-[#00b8db]";
 
 export default function Checkout({
   cart,
+  initialMode,
+  onlyId,
   onCartChange,
   onPaid,
   onClose,
 }: {
   cart: CartItem[];
+  // 從購物車進來的話，哪一組要結已經在那裡選好了，照著走就好。
+  // 沒有的話（例如從票券頁直接結），才自己猜
+  initialMode?: "voucher" | "goods";
+  // 從商品頁按「直接結帳」進來的那一件。只有它預設是勾的，
+  // 同一種的其他東西照樣列出來、可以自己補勾
+  onlyId?: string;
   onCartChange: (cart: CartItem[]) => void;
   // 付款完成：只結掉有勾選的商品，沒勾的留在購物車。
   // 運費與折抵一起帶出去，外面要拿這些建訂單
@@ -49,7 +57,16 @@ export default function Checkout({
   onClose: () => void;
 }) {
   const [frame, setFrame] = useState<HTMLElement | null>(null);
-  const [deselected, setDeselected] = useState<string[]>([]);
+  // 「直接結帳」是衝著一件東西來的，進來就該只結那一件：
+  // 原本在購物車裡的其他東西不該被順手一起結掉。
+  // 但它們還是列在這裡，想一起結就自己勾，不用退回購物車
+  const [deselected, setDeselected] = useState<string[]>(() => {
+    // 那一件不在購物車裡就當作沒指定，不然會變成一件都沒勾
+    const only = cart.some((it) => it.card.id === onlyId) ? onlyId : undefined;
+    return only
+      ? cart.map((it) => it.card.id).filter((id) => id !== only)
+      : [];
+  });
   const [specs, setSpecs] = useState<Record<string, string>>({});
   // null ＝ 還沒自己調過，預設就折到最大：從兌換頁的「折抵後 $0」一路點進來，
   // 在結帳看到的還是同一個數字，不用自己記得按「全部折抵」。
@@ -74,12 +91,35 @@ export default function Checkout({
     toastTimer.current = window.setTimeout(() => setToast(null), 2000);
   };
 
+  // ── 一次只結一種 ──────────────────────────────────────
+  //
+  // 票券是 3TEZ 開的、實體商品要備貨出貨，兩邊的訂單走不一樣的流程，
+  // 所以一次只能結一種。
+  //
+  // 這個決定在購物車就做完了，結帳頁只負責照著結：另一種根本不列出來。
+  // 把它列出來再壓淡、再附一段解釋，等於同一件事講兩次，
+  // 而且會讓人以為這裡還能改。要改就回購物車改
+  const kindOf = (it: CartItem) =>
+    isVoucher(it.card.id) ? "voucher" : "goods";
+  const mode: "voucher" | "goods" =
+    initialMode ?? (cart.length > 0 ? kindOf(cart[cart.length - 1]) : "goods");
+  // 這次要結的那一種。另一種留在購物車，這裡不提：
+  // 上一頁就是購物車，回去就看得到，不用在結帳頁旁白
+  // 直接結帳進來的那一件排在最上面：一進來第一眼就該看到自己要買的東西，
+  // 不是一排沒勾的別的。用排序不是捲動，捲動會從半空中開始，
+  // 連「訂單商品」那條標題都看不到
+  const items = cart
+    .filter((it) => kindOf(it) === mode)
+    .sort((a, b) =>
+      a.card.id === onlyId ? -1 : b.card.id === onlyId ? 1 : 0,
+    );
+
   const isSelected = (id: string) => !deselected.includes(id);
-  const selectedItems = cart.filter((it) => isSelected(it.card.id));
+  const selectedItems = items.filter((it) => isSelected(it.card.id));
   // 這次要結的有酒品盲盒，就要先勾「我已年滿 18 歲」
   const needAdult = selectedItems.some((it) => isBlindBoxProduct(it.card.id));
   const [adult, setAdult] = useState(false);
-  const cartCount = cartCountOf(cart);
+  const cartCount = cartCountOf(items);
   const subtotal = selectedItems.reduce(
     (sum, it) => sum + it.card.price * it.qty,
     0,
@@ -128,7 +168,9 @@ export default function Checkout({
 
   return createPortal(
     <div
-      className="absolute inset-0 z-[60] flex flex-col bg-white"
+      // 疊在購物車（60）與商品細節頁（70）之上：
+      // 從哪裡進來的那一層就留在底下不收，返回時直接露出來，不用重建
+      className="absolute inset-0 z-[75] flex flex-col bg-white"
       style={{ animation: "fadeIn 200ms ease" }}
     >
       <div className="h-[env(safe-area-inset-top)] shrink-0 sm:h-10" />
@@ -186,7 +228,7 @@ export default function Checkout({
               <p className="text-[13px] text-[#a1a5ac]">{cartCount} 件商品</p>
             </div>
 
-            {cart.map((it, i) => {
+            {items.map((it, i) => {
               const sel = isSelected(it.card.id);
               return (
                 <div
@@ -194,7 +236,7 @@ export default function Checkout({
                   className="py-4"
                   style={{
                     borderBottom:
-                      i < cart.length - 1 ? "1px solid #eef0f1" : "none",
+                      i < items.length - 1 ? "1px solid #eef0f1" : "none",
                   }}
                 >
                   {/* 勾選、縮圖、內容三欄；品名、金額、數量、備註規格都在第三欄裡，

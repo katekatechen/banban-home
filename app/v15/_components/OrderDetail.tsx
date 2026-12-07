@@ -1,12 +1,15 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import BackHeader from "./BackHeader";
 import StatusBar from "./StatusBar";
+import { isVoucher } from "../_lib/vouchers";
 import {
   cancelable,
   getOrder,
+  isTicketOrder,
   orderPaid,
   orderTotal,
   requestCancel,
@@ -34,6 +37,7 @@ export default function OrderDetail({
   orderId: string;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   const [entered, setEntered] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -155,6 +159,19 @@ export default function OrderDetail({
                     <p className="mt-1 text-[15px] text-[#9aa3af]">
                       {money(it.price)}
                     </p>
+                    {/* 票券的序號、狀態、核銷紀錄都在「我的票券」，這裡只放一條路過去。
+                        帶訂單編號進去只顯示這一筆開出來的票：買五張的話，
+                        丟進整個清單裡人要自己認是哪幾張 */}
+                    {isVoucher(it.id) && (
+                      <button
+                        onClick={() =>
+                          router.push(`/v15/tickets?order=${order.id}`)
+                        }
+                        className="mt-1.5 text-[15px] font-semibold text-gray-800 underline underline-offset-2"
+                      >
+                        查看票券
+                      </button>
+                    )}
                   </div>
                   <p className="shrink-0 pt-1 text-[15px] text-[#9aa3af]">
                     ×{it.qty}
@@ -165,7 +182,11 @@ export default function OrderDetail({
 
             <div className="mt-6">
               <Line label="商品小計" value={money(order.subtotal)} />
-              <Line label="運費" value={money(order.shipping)} />
+              {/* 純票券訂單不寄送，就不要列一條 NT$0 的運費：
+                  結帳時寫的是「免寄送」，詳情頁再冒出運費會讓人以為有運費 */}
+              {!isTicketOrder(order) && (
+                <Line label="運費" value={money(order.shipping)} />
+              )}
               <div className="my-2 h-px bg-[#eef0f2]" />
               <Line label="總計" value={money(orderTotal(order))} bold />
               {order.rewardUsed > 0 && (
@@ -181,6 +202,9 @@ export default function OrderDetail({
               )}
             </div>
 
+            {/* 純票券的訂單不收地址，所以也不顯示收件人、電話、地址：
+                結帳時沒問過的東西，詳情頁不該憑空長出來。
+                Email 留著，票券開立通知信是寄到那裡 */}
             <div className="mt-6 flex flex-col gap-3">
               <Info
                 label="付款方式"
@@ -189,9 +213,13 @@ export default function OrderDetail({
               {order.payment === "card" && order.cardLast4 && (
                 <Info label="卡號" value={`**** ${order.cardLast4}`} />
               )}
-              <Info label="收件人" value={order.recipient} />
-              <Info label="電話" value={order.phone} />
-              <Info label="地址" value={order.address} />
+              {!isTicketOrder(order) && (
+                <>
+                  <Info label="收件人" value={order.recipient} />
+                  <Info label="電話" value={order.phone} />
+                  <Info label="地址" value={order.address} />
+                </>
+              )}
               <Info label="Email" value={order.email} />
             </div>
           </div>

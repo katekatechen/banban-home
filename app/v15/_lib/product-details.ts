@@ -267,15 +267,12 @@ const voucherDetails: Record<string, ProductDetail> = Object.fromEntries(
     {
       fullName: voucherTitle(v),
       overviewSource: "by AIFIAN",
-      overview: `${v.summary}。\n\n結帳完成後兌換碼會直接開出來，放在「訂單紀錄」裡，到店出示給人員掃描就可以使用。電子票券免寄送，買完馬上能用。`,
-      specs: [
-        { label: "面額", value: `$${v.faceValue.toLocaleString()}` },
-        { label: "有效期限", value: `${v.expiresAt} 前` },
-        { label: "適用範圍", value: v.where },
-        { label: "形式", value: "電子票券・免寄送" },
-      ],
-      highlightSummary: "使用前先看這三件事",
-      highlights: v.terms,
+      overview: `${v.summary}。\n\n結帳完成後票券會開到「我的票券」，通常幾秒內就可以使用。電子票券免寄送，到店直接開啟票券給人員掃描。`,
+      // 票券不走規格表（細節頁不渲染），該講的在下面那幾塊灰卡裡
+      specs: [],
+      // 也不放重點卡：使用說明是 3TEZ 的原文一整段，拆不出三個重點，
+      // 硬拆就變成我們自己編的摘要，跟原文對不起來
+      highlights: [],
       reviewText: null,
       reviewTags: [],
     } satisfies ProductDetail,

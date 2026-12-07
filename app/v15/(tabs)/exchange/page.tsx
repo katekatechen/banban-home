@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import ProductSheet from "../../_components/ProductSheet";
 import StatusBar from "../../_components/StatusBar";
-import Cart from "../../_components/Cart";
+import Cart, { type CartMode } from "../../_components/Cart";
 import Checkout from "../../_components/Checkout";
 import {
   addToCart,
@@ -100,6 +100,10 @@ export default function ExchangePage() {
   const addedIds = cart.map((it) => it.card.id);
   // 點右上角購物車先開購物車頁，從那裡才進結帳（跟現行 App 一樣）
   const [cartOpen, setCartOpen] = useState(false);
+  // 購物車選好的那一組，帶進結帳頁當預設
+  const [checkoutMode, setCheckoutMode] = useState<CartMode | undefined>();
+  // 直接結帳時只勾那一件；從購物車進來就是 undefined，照購物車的勾選走
+  const [checkoutOnly, setCheckoutOnly] = useState<string | undefined>();
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [toast, setToast] = useState<{
     id: number;
@@ -468,7 +472,10 @@ export default function ExchangePage() {
           }
           onBuy={(card) => {
             if (!addedIds.includes(card.id)) setCart(addToCart(cart, card));
-            setSheet(null);
+            // 細節頁不收：結帳頁疊在上面，返回就回到剛才在看的那一件。
+            // 「直接結帳」是衝著這一件來的，就結它那一種、也只勾它
+            setCheckoutMode(isVoucher(card.id) ? "voucher" : "goods");
+            setCheckoutOnly(card.id);
             setCheckoutOpen(true);
           }}
           onAsk={(card) => {
@@ -484,8 +491,9 @@ export default function ExchangePage() {
         <Cart
           cart={cart}
           onCartChange={setCart}
-          onCheckout={() => {
-          setCartOpen(false);
+          onCheckout={(mode, onlyId) => {
+          setCheckoutMode(mode);
+          setCheckoutOnly(onlyId);
           setCheckoutOpen(true);
           }}
           onClose={() => setCartOpen(false)}
@@ -499,7 +507,11 @@ export default function ExchangePage() {
       {checkoutOpen && (
         <Checkout
           cart={cart}
+          initialMode={checkoutMode}
+          onlyId={checkoutOnly}
           onCartChange={setCart}
+          // 從哪一頁進來就回哪一頁：返回是把剛才那一步收回來，
+          // 不是把人送到一個他沒去過的地方。進來的那一層都還在底下
           onClose={() => setCheckoutOpen(false)}
           onPaid={(paidIds, totals) => {
             // 結帳裡有酒品盲盒的話，買幾盒就收到幾個禮物，到「我的禮物」拆
@@ -518,12 +530,15 @@ export default function ExchangePage() {
             );
             const boughtVoucher = order.items.some((it) => isVoucher(it.id));
             setCart(cart.filter((it) => !paidIds.includes(it.card.id)));
+            // 付完款，底下疊著的那幾層一起收掉
             setCheckoutOpen(false);
+            setCartOpen(false);
+            setSheet(null);
             if (gifts > 0) {
               showToast(`收到 ${gifts} 個禮物，到「我的禮物」拆開`, true);
             } else if (boughtVoucher) {
               // 跟對話那邊同一條規則：買到票券就直接帶去「我的票券」
-              showToast("訂單已成立，票券開好了");
+              showToast("訂單已成立，票券開立中");
               router.push("/v15/tickets");
             } else {
               showToast("前往付款・訂單已成立");
