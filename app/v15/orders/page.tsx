@@ -158,21 +158,24 @@ function Group({
 
 // 一筆訂單一張卡，不分單品項多品項都是同一個版型，三層由上往下：
 //
-// 一、有什麼、怎麼了：縮圖列在左，狀態標籤釘在右上角。標籤一律對齊右邊，
-//     往下滑的時候整排狀態自己連成一欄，掃視不用在每張卡裡找它在哪。
-// 二、這是什麼：商品名稱佔整行，件數接在後面。名稱太長就截斷，
-//     件數釘住不跟著被吃掉，所以永遠看得到這筆有幾件。
-// 三、什麼時候、多少錢：日期在左、金額在右收尾。
+// 一、什麼時候、怎麼了：日期在左、狀態標籤在右。
+// 二、有什麼、多少錢：名稱跟金額同一排，金額收在最右邊。
+//     單品項的縮圖就接在名稱前面；多品項的縮圖會把一整排佔滿，
+//     所以縮圖自己一列，名稱那列掉到下面，項數釘在名稱後面。
 //
-// 多品項不另立版型，只是縮圖多幾格、名稱後面多一個件數。
-// 四格放得下就全放，放不下就三張圖加一格「+N」。
+// 單品項因此只有兩列，連項數都不放：只有一樣東西還要被告知「1」是多餘的。
+//
+// 五格放得下就全放，放不下就四張圖加一格「+N」。
+//
+// 單位用「項」不用「件」：一筆訂單可能同一款買兩瓶，「件」會被讀成
+// 總共幾瓶，跟縮圖的格數對不起來。「項」講的是幾種東西，跟縮圖一致
 //
 // 訂單編號不放在卡上。它是拿去跟客服對話用的，不是用來認東西的，
 // 而且一串 GO-20261208-674139 會把那一列的重量整個吃掉。
 // 需要的時候在詳情頁，那裡還有複製按鈕。
 //
 // 整張卡可點進詳情，所以用真的 button，不再是掛 role 的 div。
-const THUMBS = 4;
+const THUMBS = 5;
 
 function OrderCard({ order, onOpen }: { order: Order; onOpen: () => void }) {
   const st = STATUS_STYLE[order.status];
@@ -188,52 +191,65 @@ function OrderCard({ order, onOpen }: { order: Order; onOpen: () => void }) {
   const thumbs =
     ordered.length <= THUMBS ? ordered : ordered.slice(0, THUMBS - 1);
   const rest = ordered.length - thumbs.length;
+  const many = items.length > 1;
 
   return (
     <button
       onClick={onOpen}
       className="block w-full rounded-[16px] border border-[#eef0f2] p-4 text-left active:bg-gray-50"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          {thumbs.map((it) => (
-            <Thumb key={it.id} item={it} />
-          ))}
-          {rest > 0 && (
-            <div className="flex size-12 shrink-0 items-center justify-center rounded-[8px] bg-[#f3f4f6] text-[15px] font-semibold text-[#9aa3af]">
-              +{rest}
-            </div>
-          )}
-        </div>
+      <div className="flex items-center justify-between gap-3">
+        <p className="shrink-0 text-[14px] text-[#9aa3af]">{order.date}</p>
         <Chip bg={st.bg} text={st.text} label={STATUS_LABEL[order.status]} />
       </div>
 
-      {/* 名稱吃掉剩下的寬度並截斷，件數用 shrink-0 釘在後面：
-          名稱愈長愈需要知道這筆不只一件，不能讓它被一起截掉 */}
-      <div className="mt-2.5 flex items-baseline gap-1.5">
-        <p className="truncate text-[17px] leading-[1.4] text-gray-800">
-          {lead?.name}
-        </p>
-        {items.length > 1 && (
-          <span className="shrink-0 text-[15px] leading-[1.4] text-[#9aa3af]">
-            {items.length} 件
-          </span>
+      {/* 縮圖跟名稱同一排。縮圖是固定寬度，名稱吃掉剩下的並截斷，
+          所以東西愈多、名字能講的愈少 */}
+      <div className="mt-3 flex items-center gap-2">
+        {thumbs.map((it) => (
+          <Thumb key={it.id} item={it} />
+        ))}
+        {rest > 0 && (
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-[8px] bg-[#f3f4f6] text-[15px] font-semibold text-[#9aa3af]">
+            +{rest}
+          </div>
+        )}
+        {/* 單品項的名稱接在圖旁邊，金額收在同一排的最右邊；
+            多品項的名稱擠不進來，見下面那行 */}
+        {!many && (
+          <>
+            <p className="truncate text-[17px] leading-[1.4] text-gray-800">
+              {lead?.name}
+            </p>
+            <p className="ml-auto shrink-0 text-[17px] font-bold text-gray-800">
+              {money(order.subtotal + order.shipping)}
+            </p>
+          </>
         )}
       </div>
 
-      <div className="mt-2 flex items-center justify-between gap-3">
-        <p className="truncate text-[14px] text-[#9aa3af]">{order.date}</p>
-        <p className="shrink-0 text-[19px] font-bold text-gray-800">
-          {money(order.subtotal + order.shipping)}
-        </p>
-      </div>
+      {/* 多品項的名稱掉到縮圖下面，拿整個寬度，項數釘在尾巴。
+          名稱講的是代表這筆的那一項，其他幾項由縮圖跟項數交代 */}
+      {many && (
+        <div className="mt-2 flex items-baseline gap-1.5">
+          <p className="truncate text-[17px] leading-[1.4] text-gray-800">
+            {lead?.name}
+          </p>
+          <span className="shrink-0 text-[15px] leading-[1.4] text-[#9aa3af]">
+            {items.length} 項
+          </span>
+          <p className="ml-auto shrink-0 text-[17px] font-bold text-gray-800">
+            {money(order.subtotal + order.shipping)}
+          </p>
+        </div>
+      )}
     </button>
   );
 }
 
 // 詢問卡跟訂單卡是同一個骨架，兩個分頁切來切去不該像兩個產品：
-// 狀態釘右上、主要內容在中間、日期在左下。差別只在詢問沒有商品也沒有
-// 金額，所以第一列左邊沒有縮圖，右下放的是詢問編號不是價錢。
+// 日期在左上、狀態在右上、內容在中間。差別只在詢問沒有商品也沒有
+// 金額，所以中間那排沒有縮圖，右下放的是詢問編號不是價錢。
 //
 // 詢問編號留在卡上，是因為它沒有詳情頁可去。訂單編號拿掉是因為
 // 詳情頁收得住它，這裡沒有那個地方，拿掉就等於整個消失。
@@ -244,16 +260,16 @@ function InquiryCard({ inquiry }: { inquiry: Inquiry }) {
 
   return (
     <div className="rounded-[16px] border border-[#eef0f2] p-4">
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-3">
+        <p className="shrink-0 text-[14px] text-[#9aa3af]">{inquiry.date}</p>
         <Chip bg={st.bg} text={st.text} label={INQUIRY_LABEL[inquiry.status]} />
       </div>
 
-      <p className="mt-2.5 line-clamp-2 text-[17px] leading-[1.4] text-gray-800">
+      <p className="mt-3 line-clamp-2 text-[17px] leading-[1.4] text-gray-800">
         {inquiry.text}
       </p>
 
-      <div className="mt-2 flex items-center justify-between gap-3">
-        <p className="shrink-0 text-[14px] text-[#9aa3af]">{inquiry.date}</p>
+      <div className="mt-3 flex justify-end">
         <p className="truncate text-[14px] text-[#9aa3af]">{inquiry.id}</p>
       </div>
     </div>
