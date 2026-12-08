@@ -77,7 +77,8 @@ export type Inquiry = {
   id: string;
   date: string;
   text: string;
-  status: "pending" | "answered";
+  // 待處理：收到了還沒開始找。處理中：有人在找了。找不到：找過，沒有
+  status: "pending" | "processing" | "notfound";
 };
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -98,6 +99,22 @@ export const STATUS_STYLE: Record<OrderStatus, { bg: string; text: string }> = {
   cancelled: { bg: "#99a0ae", text: "#ffffff" },
   refunded: { bg: "#99a0ae", text: "#ffffff" },
   unavailable: { bg: "#99a0ae", text: "#ffffff" },
+};
+
+// 詢問的三種狀態，顏色照現行 App：只有處理中是水藍，另外兩個都是灰的
+export const INQUIRY_LABEL: Record<Inquiry["status"], string> = {
+  pending: "待處理",
+  processing: "處理中",
+  notfound: "找不到",
+};
+
+export const INQUIRY_STYLE: Record<
+  Inquiry["status"],
+  { bg: string; text: string }
+> = {
+  pending: { bg: "#99a0ae", text: "#ffffff" },
+  processing: { bg: "#00d3f2", text: "#ffffff" },
+  notfound: { bg: "#99a0ae", text: "#ffffff" },
 };
 
 // 還在走的訂單。清單上「進行中」那一組收的就是這些
@@ -452,6 +469,18 @@ let inquiries: Inquiry[] = [
     date: "2026-09-03",
     text: "GTA 6 可以買的時候盡快通知我",
     status: "pending",
+  },
+  {
+    id: "H-20260820-114688",
+    date: "2026-08-20",
+    text: "想找 2018 年的 Dom Pérignon，兩瓶，預算三萬以內可以幫忙問嗎",
+    status: "processing",
+  },
+  {
+    id: "H-20260715-660241",
+    date: "2026-07-15",
+    text: "山崎 18 年",
+    status: "notfound",
   },
 ];
 

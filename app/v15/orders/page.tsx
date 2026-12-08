@@ -7,10 +7,13 @@ import OrderDetail from "../_components/OrderDetail";
 import StatusBar from "../_components/StatusBar";
 import {
   allInquiries,
+  INQUIRY_LABEL,
+  INQUIRY_STYLE,
   isOpen,
   STATUS_LABEL,
   STATUS_STYLE,
   useOrders,
+  type Inquiry,
   type Order,
   type OrderItem,
 } from "../_lib/orders";
@@ -119,21 +122,7 @@ export default function OrdersPage() {
         ) : (
           <div className="flex flex-col gap-3 px-4 pt-4">
             {inquiries.map((q) => (
-              <div
-                key={q.id}
-                className="rounded-[16px] border border-[#eef0f2] p-4"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <Chip bg="#9aa3af" text="#ffffff" label="待處理" />
-                  <p className="text-[14px] text-[#9aa3af]">{q.date}</p>
-                </div>
-                <p className="mt-3 text-[17px] leading-6 text-gray-800">
-                  {q.text}
-                </p>
-                <p className="mt-2 text-[14px] text-[#9aa3af]">
-                  詢問編號 {q.id}
-                </p>
-              </div>
+              <InquiryCard key={q.id} inquiry={q} />
             ))}
           </div>
         )}
@@ -239,6 +228,35 @@ function OrderCard({ order, onOpen }: { order: Order; onOpen: () => void }) {
         </p>
       </div>
     </button>
+  );
+}
+
+// 詢問卡跟訂單卡是同一個骨架，兩個分頁切來切去不該像兩個產品：
+// 狀態釘右上、主要內容在中間、日期在左下。差別只在詢問沒有商品也沒有
+// 金額，所以第一列左邊沒有縮圖，右下放的是詢問編號不是價錢。
+//
+// 詢問編號留在卡上，是因為它沒有詳情頁可去。訂單編號拿掉是因為
+// 詳情頁收得住它，這裡沒有那個地方，拿掉就等於整個消失。
+//
+// 卡不能點：詢問還沒有可以展開的東西，做成按鈕會是空頭支票
+function InquiryCard({ inquiry }: { inquiry: Inquiry }) {
+  const st = INQUIRY_STYLE[inquiry.status];
+
+  return (
+    <div className="rounded-[16px] border border-[#eef0f2] p-4">
+      <div className="flex justify-end">
+        <Chip bg={st.bg} text={st.text} label={INQUIRY_LABEL[inquiry.status]} />
+      </div>
+
+      <p className="mt-2.5 line-clamp-2 text-[17px] leading-[1.4] text-gray-800">
+        {inquiry.text}
+      </p>
+
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <p className="shrink-0 text-[14px] text-[#9aa3af]">{inquiry.date}</p>
+        <p className="truncate text-[14px] text-[#9aa3af]">{inquiry.id}</p>
+      </div>
+    </div>
   );
 }
 
