@@ -1,15 +1,16 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import BackHeader from "./BackHeader";
 import StatusBar from "./StatusBar";
 import { isVoucher } from "../_lib/vouchers";
+import RedeemSheet from "./RedeemSheet";
 import {
   cancelable,
   getOrder,
   isTicketOrder,
+  orderTicketsUrl,
   orderPaid,
   orderTotal,
   requestCancel,
@@ -37,8 +38,11 @@ export default function OrderDetail({
   orderId: string;
   onClose: () => void;
 }) {
-  const router = useRouter();
   const [frame, setFrame] = useState<HTMLElement | null>(null);
+  // 點「查看票券」要開的那一頁。收起來的時候只關 redeeming，網址先留著，
+  // 不然 sheet 會直接消失、滑不完那段動畫
+  const [redeemUrl, setRedeemUrl] = useState<string | null>(null);
+  const [redeeming, setRedeeming] = useState(false);
   const [entered, setEntered] = useState(false);
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -159,14 +163,17 @@ export default function OrderDetail({
                     <p className="mt-1 text-[15px] text-[#9aa3af]">
                       {money(it.price)}
                     </p>
-                    {/* 票券的序號、狀態、核銷紀錄都在「我的票券」，這裡只放一條路過去。
-                        帶訂單編號進去只顯示這一筆開出來的票：買五張的話，
-                        丟進整個清單裡人要自己認是哪幾張 */}
+                    {/* 直接開 3TEZ 的票券頁，不先進票券清單也不先進憑證頁：
+                        人要的是票本身。網頁用內嵌 webview 由下往上蓋一層，
+                        人不會被丟出 App。
+                        一次買三張是同一條連結、同一頁上「可用憑證：3」，
+                        不是在 App 裡挑一張開：挑了就等於另外兩張沒有出口 */}
                     {isVoucher(it.id) && (
                       <button
-                        onClick={() =>
-                          router.push(`/v15/tickets?order=${order.id}`)
-                        }
+                        onClick={() => {
+                          setRedeemUrl(orderTicketsUrl(order.id, it.id));
+                          setRedeeming(true);
+                        }}
                         className="mt-1.5 text-[15px] font-semibold text-gray-800 underline underline-offset-2"
                       >
                         查看票券
@@ -290,6 +297,16 @@ export default function OrderDetail({
             </div>
           </div>
         </div>
+      )}
+
+      {/* 票券頁疊在訂單詳情之上（90 > 70），關掉就回到這一頁 */}
+      {redeemUrl && (
+        <RedeemSheet
+          url={redeemUrl}
+          host="ez.3tgds.com"
+          open={redeeming}
+          onClose={() => setRedeeming(false)}
+        />
       )}
     </div>,
     frame,

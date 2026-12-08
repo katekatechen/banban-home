@@ -60,13 +60,6 @@ export default function TicketsPage() {
   useTickets();
   const [openId, setOpenId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("usable");
-  // ?order=GO-xxx：從訂單詳情的「查看票券」進來，只看那一筆訂單開出來的票。
-  // 不篩的話，買五張的人進來要在整個清單裡自己認哪幾張是這筆訂單的。
-  // 用 window.location.search 不用 useSearchParams()，避免整頁進 Suspense
-  const [orderId, setOrderId] = useState<string | null>(null);
-  useEffect(() => {
-    setOrderId(new URLSearchParams(window.location.search).get("order"));
-  }, []);
   // 再買一張走的是一般購物流程：細節頁、購物車、結帳，跟其他地方同一套
   const [cart, setCart] = useState<CartItem[]>([]);
   const [sheetCard, setSheetCard] = useState<RecCard | null>(null);
@@ -84,17 +77,16 @@ export default function TicketsPage() {
   };
 
   // 開立中排在可使用那一組的最上面：剛買完進來，第一眼要看到的就是它
-  const all =
+  const list =
     tab === "usable"
       ? [...issuingTickets(), ...usableTickets()]
       : deadTickets();
-  const list = orderId ? all.filter((t) => t.orderId === orderId) : all;
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-white" style={style}>
       <StatusBar />
       <BackHeader
-        title={orderId ? "這筆訂單的票券" : "我的票券"}
+        title="我的票券"
         onBack={() => exit(() => router.back())}
       />
 
@@ -120,22 +112,6 @@ export default function TicketsPage() {
             </button>
           ))}
         </div>
-
-        {/* 篩在某一筆訂單的時候，要給一條回得去看全部的路，
-            不然人會以為自己其他的票不見了 */}
-        {orderId && (
-          <div className="flex items-center justify-between gap-3 px-4 pb-1 pt-1">
-            <p className="min-w-0 flex-1 truncate text-[13px] text-[#9aa3af]">
-              只顯示訂單 {orderId}
-            </p>
-            <button
-              onClick={() => setOrderId(null)}
-              className="shrink-0 text-[13px] font-semibold text-gray-800 underline underline-offset-2"
-            >
-              看全部票券
-            </button>
-          </div>
-        )}
 
         {list.length === 0 ? (
           <p className="px-5 py-[60px] text-center text-[14px] text-[#a1a5ac]">

@@ -13,6 +13,9 @@ import { getVoucher, isVoucher, resolveExpiry } from "./vouchers";
 
 export type OrderStatus =
   | "processing"
+  // 已尋獲：後台幫忙找到貨、標記下單之後，前台就從處理中變成這個。
+  // 它還在「進行中」那一組裡，只是把「有人動工了」講出來
+  | "sourced"
   | "completed"
   | "cancelled"
   | "refunded"
@@ -78,24 +81,27 @@ export type Inquiry = {
 };
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
-  processing: "進行中",
+  processing: "處理中",
+  sourced: "已尋獲",
   completed: "已完成",
   cancelled: "已取消",
   refunded: "已退款",
   unavailable: "無法供應",
 };
 
-// 只有「已完成」是綠的，其他結束狀態一律灰的：
+// 顏色照現行 App：還在走的是水藍、已完成是綠的，其他結束狀態一律灰的。
 // 退款、取消、無法供應都不是好消息，不該跟成功長一樣
 export const STATUS_STYLE: Record<OrderStatus, { bg: string; text: string }> = {
-  processing: { bg: "#1e2939", text: "#ffffff" },
-  completed: { bg: "#00c07f", text: "#ffffff" },
-  cancelled: { bg: "#9aa3af", text: "#ffffff" },
-  refunded: { bg: "#9aa3af", text: "#ffffff" },
-  unavailable: { bg: "#9aa3af", text: "#ffffff" },
+  processing: { bg: "#00d3f2", text: "#ffffff" },
+  sourced: { bg: "#00d3f2", text: "#ffffff" },
+  completed: { bg: "#00cc9a", text: "#ffffff" },
+  cancelled: { bg: "#99a0ae", text: "#ffffff" },
+  refunded: { bg: "#99a0ae", text: "#ffffff" },
+  unavailable: { bg: "#99a0ae", text: "#ffffff" },
 };
 
-export const isOpen = (s: OrderStatus) => s === "processing";
+// 還在走的訂單。清單上「進行中」那一組收的就是這些
+export const isOpen = (s: OrderStatus) => s === "processing" || s === "sourced";
 
 const BUYER = {
   recipient: "Kate chen",
@@ -149,20 +155,72 @@ let orders: Order[] = [
     cardLast4: "4242",
     ...BUYER,
   },
-  // 同一天買的實體商品另成一筆，還在等出貨
+  // 同一天買的實體商品另成一筆。後台已經幫忙找到貨、標記下單，
+  // 所以前台從處理中變成已尋獲，但還是在「進行中」那一組裡
   {
     id: "GO-20261121-884102",
     date: "2026-11-21",
-    status: "processing",
+    status: "sourced",
     items: [
       {
         id: "illy-milk-frother",
         name: "illy 意利 MilkProder 牛奶起泡器",
+        image: "/products/illy-milkfrother.jpg",
         price: 2346,
         qty: 1,
       },
     ],
     subtotal: 2346,
+    shipping: 0,
+    rewardUsed: 0,
+    payment: "card",
+    cardLast4: "4242",
+    ...BUYER,
+  },
+  // 一次買一批的樣子：多品項訂單在清單上不列名字，改成一排縮圖。
+  // 可樂排在陣列最前面，但代表這筆的是最貴的麥卡倫，用來看挑選規則有沒有生效
+  {
+    id: "GO-20261205-520914",
+    date: "2026-12-05",
+    status: "completed",
+    items: [
+      {
+        id: "coke-zero",
+        name: "可口可樂 Zero 纖維 + 330ml 24 入",
+        image: "/products/coke-zero.jpg",
+        price: 399,
+        qty: 1,
+      },
+      {
+        id: "dashixiong-noodle",
+        name: "大師兄銷魂麵舖 麻辣粗麵 4 入裝",
+        image: "/figma/v15-product-dashixiong.jpg",
+        price: 447,
+        qty: 1,
+      },
+      {
+        id: "plum-wine",
+        name: "中野 BC 紀州梅酒 720ml",
+        image: "/products/plum-wine.jpg",
+        price: 680,
+        qty: 2,
+      },
+      {
+        id: "kinmen-58",
+        name: "金門高粱酒 58 度 600ml",
+        image: "/products/kinmen-58.jpg",
+        price: 1050,
+        qty: 1,
+      },
+      {
+        id: "macallan-12",
+        name: "麥卡倫 12 年雪莉桶單一麥芽威士忌 700ml",
+        image: "/products/macallan-12.jpg",
+        price: 1880,
+        qty: 1,
+      },
+    ],
+    subtotal: 5136,
     shipping: 0,
     rewardUsed: 0,
     payment: "card",
@@ -409,11 +467,20 @@ export const ticketsOfOrder = (orderId: string) =>
 
 export const getTicket = (id: string) => tickets.find((t) => t.id === id);
 
-// 核銷頁的網址。廠商那邊不給我們條碼或 QR 圖，只給一張票一條連結，
-// 條碼、序號、可用憑證數都長在他們自己的頁面上，我們只負責把人帶過去。
+// 核銷頁的網址。廠商那邊不給我們條碼或 QR 圖，條碼、序號、可用憑證數
+// 都長在他們自己的頁面上，我們只負責把人帶過去。
 // prototype 指到 /v15/redeem 這個模擬頁，真的接上去就換成廠商給的網址
 export const ticketUrl = (t: Ticket) =>
   `/v15/redeem?code=${t.serial.replace(/\s/g, "")}`;
+
+// 同一筆訂單、同一款券的核銷頁。一次買三張不是三條連結，是同一頁上
+// 「可用憑證：3」，核銷幾張由廠商那邊處理，我們不在 App 裡拆票。
+// 這條路要成立的前提是廠商的網址吃得下訂單維度，不是只吃單張序號
+export function orderTicketsUrl(orderId: string, voucherId: string) {
+  const list = ticketsOfOrder(orderId).filter((t) => t.voucherId === voucherId);
+  const usable = list.filter((t) => ticketState(t) === "usable").length;
+  return `/v15/redeem?order=${orderId}&n=${usable}`;
+}
 
 // 這張票的到期日。3TEZ 的期限有四種寫法，只有「固定日期」跟「購買後 N 天」
 // 算得出日期；「無使用期限」跟「只給一段文字說明」算不出來，回 undefined。

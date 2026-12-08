@@ -12,12 +12,14 @@ import {
   STATUS_STYLE,
   useOrders,
   type Order,
+  type OrderItem,
 } from "../_lib/orders";
 import { usePageSlide } from "../_lib/page-transition";
 
 // 訂單紀錄：版型照現行 App——上面「訂單／詢問」兩個分頁，
 // 訂單分頁再用「全部／進行中／已完成」三顆膠囊篩選，
-// 清單按狀態分組，每一筆是一張卡，卡裡有狀態、日期、商品、訂單編號、金額跟「再買一次」。
+// 清單按狀態分組，每一筆是一張卡。卡上只放認得出這筆訂單需要的東西：
+// 商品、狀態、日期、金額。
 //
 // 電子票券跟實體商品在這裡長得一樣，只是票券結帳完就直接是已完成（不用出貨）。
 
@@ -165,59 +167,91 @@ function Group({
   );
 }
 
+// 一筆訂單一張卡，不分單品項多品項都是同一個版型，三層由上往下：
+//
+// 一、有什麼、怎麼了：縮圖列在左，狀態標籤釘在右上角。標籤一律對齊右邊，
+//     往下滑的時候整排狀態自己連成一欄，掃視不用在每張卡裡找它在哪。
+// 二、這是什麼：商品名稱佔整行，件數接在後面。名稱太長就截斷，
+//     件數釘住不跟著被吃掉，所以永遠看得到這筆有幾件。
+// 三、什麼時候、多少錢：日期在左、金額在右收尾。
+//
+// 多品項不另立版型，只是縮圖多幾格、名稱後面多一個件數。
+// 四格放得下就全放，放不下就三張圖加一格「+N」。
+//
+// 訂單編號不放在卡上。它是拿去跟客服對話用的，不是用來認東西的，
+// 而且一串 GO-20261208-674139 會把那一列的重量整個吃掉。
+// 需要的時候在詳情頁，那裡還有複製按鈕。
+//
+// 整張卡可點進詳情，所以用真的 button，不再是掛 role 的 div。
+const THUMBS = 4;
+
 function OrderCard({ order, onOpen }: { order: Order; onOpen: () => void }) {
-  const first = order.items[0];
-  const more = order.items.length - 1;
   const st = STATUS_STYLE[order.status];
+  const items = order.items;
+  // 代表這筆訂單的是金額最高的那一項，不是加進購物車的第一項：
+  // 那個順序對人沒有意義，但「那筆裡最貴的東西」通常就是人記得住的
+  const lead = items.reduce(
+    (a, b) => (b.price * b.qty > a.price * a.qty ? b : a),
+    items[0],
+  );
+  // 代表的那一項排在最前面，不然名稱講的東西沒出現在圖裡會很怪
+  const ordered = lead ? [lead, ...items.filter((it) => it !== lead)] : items;
+  const thumbs =
+    ordered.length <= THUMBS ? ordered : ordered.slice(0, THUMBS - 1);
+  const rest = ordered.length - thumbs.length;
+
   return (
-    <div
-      role="button"
-      tabIndex={0}
+    <button
       onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") onOpen();
-      }}
-      className="cursor-pointer rounded-[16px] border border-[#eef0f2] p-4 active:bg-gray-50"
+      className="block w-full rounded-[16px] border border-[#eef0f2] p-4 text-left active:bg-gray-50"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          {thumbs.map((it) => (
+            <Thumb key={it.id} item={it} />
+          ))}
+          {rest > 0 && (
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-[8px] bg-[#f3f4f6] text-[15px] font-semibold text-[#9aa3af]">
+              +{rest}
+            </div>
+          )}
+        </div>
         <Chip bg={st.bg} text={st.text} label={STATUS_LABEL[order.status]} />
-        <p className="text-[14px] text-[#9aa3af]">{order.date}</p>
       </div>
 
-      <div className="mt-3 flex items-center gap-3">
-        <div
-          role="img"
-          aria-label={first?.name}
-          className="size-11 shrink-0 rounded-[8px] bg-[#f3f4f6] bg-cover bg-center"
-          style={{
-            backgroundImage: first?.image ? `url('${first.image}')` : undefined,
-          }}
-        />
-        <p className="min-w-0 flex-1 truncate text-[17px] leading-6 text-gray-800">
-          {first?.name}
-          {more > 0 && `　等 ${order.items.length} 件`}
+      {/* 名稱吃掉剩下的寬度並截斷，件數用 shrink-0 釘在後面：
+          名稱愈長愈需要知道這筆不只一件，不能讓它被一起截掉 */}
+      <div className="mt-2.5 flex items-baseline gap-1.5">
+        <p className="truncate text-[17px] leading-[1.4] text-gray-800">
+          {lead?.name}
         </p>
+        {items.length > 1 && (
+          <span className="shrink-0 text-[15px] leading-[1.4] text-[#9aa3af]">
+            {items.length} 件
+          </span>
+        )}
       </div>
 
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate text-[14px] text-[#9aa3af]">
-          訂單編號 {order.id}
-        </p>
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <p className="truncate text-[14px] text-[#9aa3af]">{order.date}</p>
         <p className="shrink-0 text-[19px] font-bold text-gray-800">
           {money(order.subtotal + order.shipping)}
         </p>
       </div>
+    </button>
+  );
+}
 
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpen();
-        }}
-        className="mt-3 rounded-full border border-[#ff3b3b] px-6 py-2 text-[16px] font-semibold text-[#ff3b3b]"
-      >
-        再買一次
-      </button>
-    </div>
+function Thumb({ item }: { item?: OrderItem }) {
+  return (
+    <div
+      role="img"
+      aria-label={item?.name}
+      className="size-12 shrink-0 rounded-[8px] bg-[#f3f4f6] bg-cover bg-center"
+      style={{
+        backgroundImage: item?.image ? `url('${item.image}')` : undefined,
+      }}
+    />
   );
 }
 
@@ -232,7 +266,7 @@ function Chip({
 }) {
   return (
     <span
-      className="rounded-[6px] px-2.5 py-1 text-[15px] font-semibold"
+      className="shrink-0 rounded-[5px] px-2 py-0.5 text-[13px] font-semibold"
       style={{ backgroundColor: bg, color: text }}
     >
       {label}
