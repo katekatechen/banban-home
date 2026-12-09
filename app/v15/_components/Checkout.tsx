@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   cartCountOf,
@@ -68,15 +68,29 @@ export default function Checkout({
       : [];
   });
   const [specs, setSpecs] = useState<Record<string, string>>({});
-  // null ＝ 還沒自己調過，預設就折到最大：從兌換頁的「折抵後 $0」一路點進來，
-  // 在結帳看到的還是同一個數字，不用自己記得按「全部折抵」。
-  // 自己輸入過之後才改用輸入的值，購物車再變動也不會偷偷蓋掉
-  const [points, setPoints] = useState<string | null>(null);
+  // 進來預設不折抵（照正式 App）：要自己輸入或按「全部折抵」。
+  // 「全部折抵」按鈕上的閃光跟 3% 標籤，就是為了這個空白的起點做的提示
+  const [points, setPoints] = useState("");
   const [removeTarget, setRemoveTarget] = useState<CartItem | null>(null);
   const [atBottom, setAtBottom] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // 按「全部折抵」時，按鈕右上的「3% 回饋」標籤飛起來、掉進底部列，
+  // 落地的那一下底部列才冒出「+x 回饋」。起點記成相對整個結帳頁的位置
+  const rootRef = useRef<HTMLDivElement>(null);
+  const nudgeTagRef = useRef<HTMLSpanElement>(null);
+  const flyRef = useRef<HTMLSpanElement>(null);
+  // 飛行標籤裡「回饋」兩個字：起飛前先收掉，只剩「3%」
+  const flyRestRef = useRef<HTMLSpanElement>(null);
+  const earnPillRef = useRef<HTMLSpanElement>(null);
+  // 落地時飛行標籤的寬度：底部的「+x 回饋」從這個寬度展開成整句
+  const expandFrom = useRef<number | null>(null);
+  // 備用落點：明細最後的「購物回饋 +x」
+  const earnRowRef = useRef<HTMLSpanElement>(null);
+  const [flight, setFlight] = useState<{ x: number; y: number } | null>(null);
+  // 每落地一次加一：明細那顆數字拿來當 key 重播彈出，底部標籤拿來觸發展開
+  const [landed, setLanded] = useState(0);
 
   useEffect(() => {
     setFrame(document.getElementById("v15-frame"));
@@ -131,15 +145,31 @@ export default function Checkout({
   // 這筆有沒有票券。票券買了就不能自己退，這件事要在付款前講，
   // 不是等他想退的時候才發現。只要有一件是票券就要講，不必整筆都是
   const hasVoucher = selectedItems.some((it) => isVoucher(it.card.id));
-  const freeShip = allVouchers || subtotal >= FREE_SHIP || subtotal === 0;
+  // 只要有用回饋折抵（多少都行）這筆就免運。
+  // 所以回饋最多折到商品金額：一折下去運費就沒了，不會有「折運費」這回事
+  const maxRedeem = Math.floor(Math.min(REWARD_BALANCE, subtotal));
+  const reward =
+    Math.min(parseInt(points, 10) || 0, Math.floor(REWARD_BALANCE), subtotal);
+  const freeByAmount = allVouchers || subtotal >= FREE_SHIP || subtotal === 0;
+  // 金額沒到門檻、是靠回饋折抵才免運的
+  const freeByReward = !freeByAmount && reward > 0;
+  const freeShip = freeByAmount || freeByReward;
   const ship = freeShip ? 0 : SHIP_FEE;
   const total = subtotal + ship;
-  const maxRedeem = Math.floor(Math.min(REWARD_BALANCE, total));
-  const reward =
-    points === null
-      ? maxRedeem
-      : Math.min(parseInt(points, 10) || 0, REWARD_BALANCE, total);
   const payable = total - reward;
+
+  // ── 購物 3% 回饋（phase 1）────────────────────────────
+  //
+  // 整筆用回饋付（實付 0）的實體商品訂單，商品金額的 3% 分 365 天入帳。
+  // 有用回饋就免運，所以「整筆」就是商品金額全部用回饋付。
+  // 票券不適用：它沒有「已送達＋七天鑑賞期」這段，起算點不存在
+  const earn = Math.round(subtotal * 0.03 * 100) / 100;
+  const earnText = earn.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const earnApplies = mode === "goods" && subtotal > 0;
+  // 已折滿 → 標籤確認拿到；回饋夠但還沒折滿 → 「全部折抵」按鈕閃光提示；
+  // 回饋不夠整筆折抵就什麼都不講
+  const earnFull = earnApplies && payable === 0;
+  const earnNudge = earnApplies && !earnFull && REWARD_BALANCE >= subtotal;
 
   // 捲到最底、已經看得到金額明細時，底部操作列左邊的「實付」收起來，
   // 金額改寫進按鈕裡（照現行版）
@@ -149,6 +179,122 @@ export default function Checkout({
     setAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 8);
   };
   useEffect(handleScroll, [cart.length]);
+
+  // 起飛：等底部列的「+x 回饋」排好位置（這時還是透明的）再量終點。
+  // 分三段：①「3% 回饋」先把「回饋」收掉、縮成「3%」 ② 拋物線掉進底部列
+  // ③ 落地後底部的「+x 回饋」從「3%」的寬度展開成整句（見下一個 effect）
+  useLayoutEffect(() => {
+    if (!flight) return;
+    const root = rootRef.current;
+    const fly = flyRef.current;
+    const rest = flyRestRef.current;
+    const land = () => {
+      setFlight(null);
+      setLanded((n) => n + 1);
+    };
+    // 落點是底部列的「+x 回饋」。飛行期間底部列左邊那塊不收（見下方 collapsed），
+    // 只有一開始就已經收起來（捲到底）才改落到明細的「購物回饋 +x」
+    const pill = earnPillRef.current;
+    const pillShown = !!pill && pill.getBoundingClientRect().width > 0;
+    const target = pillShown ? pill : earnRowRef.current;
+    if (!root || !fly || !rest || !target) return land();
+    if (target.getBoundingClientRect().width === 0) return land();
+
+    let anim: Animation | null = null;
+    const restW = rest.getBoundingClientRect().width;
+    const shrink = rest.animate(
+      [
+        { width: `${restW}px`, opacity: 1 },
+        { width: "0px", opacity: 0 },
+      ],
+      { duration: 220, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" },
+    );
+    shrink.onfinish = () => {
+      // 縮完才量：標籤變窄了，中心點跟著移
+      const t = target.getBoundingClientRect();
+      const f = fly.getBoundingClientRect();
+      // 底部標籤比較矮：落地時縮到跟它一樣高，接手時才不會跳一下
+      const endScale = pillShown ? t.height / fly.offsetHeight : 1;
+      const narrowW = fly.offsetWidth * endScale;
+      // 落到底部標籤時，對準它「還是窄的時候」的中心（它會從左邊展開）
+      const tx = pillShown ? t.left + narrowW / 2 : t.left + t.width / 2;
+      const dx = tx - (f.left + f.width / 2);
+      const dy = t.top + t.height / 2 - (f.top + f.height / 2);
+      // 照拋物線走：水平等速、垂直受重力（y = a·t² + b·t）。
+      // 先輕輕往上拋一小段（H），到頂點自然變慢，再順順地加速落下。
+      // 解 y(1) = dy 且最高點高 H，得到 a、b；dy 是負的（終點在上面）就不拋
+      const H = 26;
+      const b = -2 * H - 2 * Math.sqrt(Math.max(0, H * H + H * dy));
+      const a = dy - b;
+      const STEPS = 24;
+      const frames = Array.from({ length: STEPS + 1 }, (_, i) => {
+        const p = i / STEPS;
+        const x = dx * p;
+        const y = a * p * p + b * p;
+        // 輕微放大、轉一點點，最後 30% 縮到底部標籤的高度
+        const k = Math.max(0, (p - 0.7) / 0.3);
+        const scale =
+          1 +
+          0.08 * Math.sin(Math.PI * Math.min(p / 0.7, 1)) +
+          (endScale - 1) * k * k * (3 - 2 * k);
+        const rot = -6 * Math.sin(Math.PI * p);
+        return {
+          transform: `translate(${x}px, ${y}px) rotate(${rot}deg) scale(${scale})`,
+        };
+      });
+      anim = fly.animate(frames, {
+        duration: 640,
+        easing: "cubic-bezier(.35,0,.65,1)",
+        fill: "forwards",
+      });
+      anim.onfinish = () => {
+        expandFrom.current = pillShown ? narrowW : null;
+        land();
+      };
+    };
+    return () => {
+      shrink.cancel();
+      anim?.cancel();
+    };
+  }, [flight]);
+
+  // 落地：底部的「+x 回饋」從「3%」那顆的寬度與實心紅，展開成整句、轉成淡紅底
+  useLayoutEffect(() => {
+    const from = expandFrom.current;
+    expandFrom.current = null;
+    const pill = earnPillRef.current;
+    if (from === null || !pill) return;
+    const full = pill.getBoundingClientRect().width;
+    const a = pill.animate(
+      [
+        { width: `${from}px`, backgroundColor: "#ff5050", color: "#ffffff" },
+        {
+          width: `${full}px`,
+          backgroundColor: "#fff3f3",
+          color: "#ff5050",
+        },
+      ],
+      { duration: 380, easing: "cubic-bezier(.2,.9,.3,1.1)" },
+    );
+    return () => a.cancel();
+  }, [landed]);
+
+  const redeemAll = () => {
+    const root = rootRef.current;
+    const tag = nudgeTagRef.current;
+    // 只有標籤在、而且這一按會折滿（拿得到 3%）才飛
+    if (earnNudge && root && tag && maxRedeem >= subtotal) {
+      const r = root.getBoundingClientRect();
+      const b = tag.getBoundingClientRect();
+      setFlight({ x: b.left - r.left, y: b.top - r.top });
+    }
+    setPoints(String(maxRedeem));
+  };
+
+  // 底部列左邊那塊（實付＋標籤）捲到底就收起來。例外：
+  // 3% 標籤飛行中不收（落點不能在半空中消失）；整筆折抵時也不收，
+  // 「免運」「+x 回饋」要一直留在按下付款前最後一眼看得到的地方
+  const collapsed = atBottom && !flight && !earnFull;
 
   const toggleSelect = (id: string) =>
     setDeselected((d) =>
@@ -168,6 +314,7 @@ export default function Checkout({
 
   return createPortal(
     <div
+      ref={rootRef}
       // 疊在購物車（60）與商品細節頁（70）之上：
       // 從哪裡進來的那一層就留在底下不收，返回時直接露出來，不用重建
       className="absolute inset-0 z-[75] flex flex-col bg-white"
@@ -394,40 +541,90 @@ export default function Checkout({
 
             <div className={`${CARD} mt-3 p-4`}>
               <p className="flex items-center gap-2 text-[15px] font-semibold text-gray-800">
-                <img
-                  src="/figma/reward-icon-hero.svg"
-                  alt=""
-                  className="size-[18px]"
-                />
+                {/* 疊起來的硬幣，線條跟「送至」「付款方式」的 icon 同一套 */}
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <ellipse cx="12" cy="6" rx="7" ry="3" />
+                  <path d="M5 6v4c0 1.66 3.13 3 7 3s7-1.34 7-3V6" />
+                  <path d="M5 10v4c0 1.66 3.13 3 7 3s7-1.34 7-3v-4" />
+                  <path d="M5 14v4c0 1.66 3.13 3 7 3s7-1.34 7-3v-4" />
+                </svg>
                 回饋折抵
               </p>
+              {/* 現行 App 只顯示整數的可用回饋（小數不能拿來折） */}
               <p className="mt-1.5 text-[14px] text-[#6b7280]">
-                可用回饋 {REWARD_BALANCE.toLocaleString()}
+                可用回饋 {Math.floor(REWARD_BALANCE).toLocaleString()}
               </p>
               <div className="mt-3 flex gap-2.5">
-                <input
-                  value={points ?? String(maxRedeem)}
-                  onChange={(e) =>
-                    setPoints(e.target.value.replace(/[^\d]/g, ""))
-                  }
-                  inputMode="numeric"
-                  placeholder="輸入折抵回饋"
-                  className="h-12 min-w-0 flex-1 rounded-[12px] border border-[#e3e6ea] bg-white px-3.5 text-[15px] text-gray-800 outline-none placeholder:text-[#a1a5ac]"
-                />
+                {/* 有輸入值時右側出現清除鍵（照現行 App） */}
+                <div className="relative min-w-0 flex-1">
+                  <input
+                    value={points}
+                    onChange={(e) =>
+                      setPoints(e.target.value.replace(/[^\d]/g, ""))
+                    }
+                    inputMode="numeric"
+                    placeholder="輸入折抵回饋"
+                    className="h-12 w-full rounded-[12px] border border-[#e3e6ea] bg-white pl-3.5 pr-11 text-[15px] text-gray-800 caret-[#ff5050] outline-none placeholder:text-[#a1a5ac]"
+                  />
+                  {points !== "" && (
+                    <button
+                      onClick={() => setPoints("")}
+                      aria-label="清除折抵回饋"
+                      className="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center text-gray-800"
+                    >
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                      >
+                        <circle cx="12" cy="12" r="9.5" />
+                        <path d="m9 9 6 6M15 9l-6 6" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+                {/* 回饋夠整筆折抵、但還沒折滿：提示做在解法本身上，
+                    按鈕右上角掛「3% 回饋」，標籤上掃一道光，不另外寫一段話 */}
                 <button
-                  onClick={() => setPoints(String(maxRedeem))}
-                  className="shrink-0 rounded-[12px] bg-[#1d2839] px-[18px] text-[15px] font-semibold text-white"
+                  onClick={redeemAll}
+                  className="relative shrink-0 rounded-[12px] bg-[#1d2839] px-[18px] text-[15px] font-semibold text-white"
                 >
                   全部折抵
+                  {earnNudge && (
+                    <span
+                      ref={nudgeTagRef}
+                      className="tag-enter absolute -right-2 -top-3 overflow-hidden whitespace-nowrap rounded-full bg-[#ff5050] px-2.5 py-[5px] text-[12px] font-bold leading-none text-white shadow-[0_2px_6px_rgba(255,80,80,0.35)]"
+                    >
+                      <span className="redeem-glint pointer-events-none absolute inset-y-0 left-0 w-3/5 bg-gradient-to-r from-transparent via-white/70 to-transparent" />
+                      <span className="relative">3% 回饋</span>
+                    </span>
+                  )}
                 </button>
               </div>
+              {/* 現行 App：左邊紅字折抵、右邊灰字應付 */}
               {reward > 0 && (
-                <p className="mt-2.5 text-[14px] font-semibold text-[#ff5050]">
-                  已折抵 −{money(reward)}
-                </p>
+                <div className="mt-2.5 flex items-center justify-between text-[15px]">
+                  <span className="text-[#ff5050]">折抵 −{money(reward)}</span>
+                  <span className="text-[#6b7280]">應付 {money(payable)}</span>
+                </div>
               )}
             </div>
 
+            {/* 整筆都用回饋付掉了（實付 0）就沒有要付的錢，付款方式整塊收起來 */}
+            {payable > 0 && (
             <button
               onClick={() => showToast("更換付款方式這版還沒做")}
               className={`${CARD} mt-3 block w-full p-4 text-left`}
@@ -479,6 +676,7 @@ export default function Checkout({
                 </span>
               </p>
             </button>
+            )}
 
             {/* 有酒品盲盒時多一個「已滿 18 歲」的勾選，不勾不能付款（規格要求）。
                 樣式照現行 App 結帳頁：淡紅底的一整塊、深色方形勾選框，
@@ -533,12 +731,18 @@ export default function Checkout({
                   <div className="mt-2.5 flex justify-between text-[15px]">
                     <span className="text-gray-500">運費</span>
                     <span style={{ color: freeShip ? "#ff5050" : "#1e2939" }}>
-                      {freeShip ? "免運費" : money(ship)}
+                      {freeShip ? "免運" : money(ship)}
                     </span>
                   </div>
+                  {/* 還要付運費：講最快的解法（折一點回饋就免運） */}
                   {!freeShip && subtotal > 0 && (
-                    <p className="mt-2 text-[13px] text-[#a1a5ac]">
-                      再買 {money(FREE_SHIP - subtotal)} 即可免運
+                    <p className="mt-2 flex flex-wrap items-center gap-x-1 rounded-[8px] bg-[#f6f7f9] px-2.5 py-2 text-[13px] leading-[1.4] text-[#6b7280]">
+                      <img
+                        src="/figma/reward-icon-hero.svg"
+                        alt=""
+                        className="size-3.5"
+                      />
+                      <span>用回饋折抵任意金額，這筆就免運</span>
                     </p>
                   )}
                 </>
@@ -558,6 +762,41 @@ export default function Checkout({
                   {money(payable)}
                 </span>
               </div>
+              {/* 明細最後是「這筆會拿到什麼」：獨立一張小卡，跟上面的金額計算分開，
+                  免得被看成退款或少付。標題用「3% 購物回饋」，跟按鈕上那顆標籤同一個詞 */}
+              {earnFull && (
+                <div className="mt-4 flex items-center gap-3 rounded-[12px] border border-[#ffe0e0] bg-[#fff6f6] px-3.5 py-3">
+                  <img
+                    src="/figma/reward-icon-hero.svg"
+                    alt=""
+                    className="size-7 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-semibold text-gray-800">
+                      3% 購物回饋
+                    </p>
+                    {/* 兩句各自一行，寬度不夠時才不會斷出孤字 */}
+                    <p className="mt-0.5 text-[12px] leading-[1.45] text-[#8a9099]">
+                      <span className="block">送達 7 天後開始天天發放，</span>
+                      <span className="block">一年內總共可領取</span>
+                    </p>
+                  </div>
+                  {/* 數字也是飛行標籤的備用落點：飛行中透明，落地才彈出來 */}
+                  <p
+                    className="shrink-0 whitespace-nowrap text-[#ff5050]"
+                    style={{ opacity: flight ? 0 : undefined }}
+                  >
+                    <span
+                      key={landed}
+                      ref={earnRowRef}
+                      className={`inline-block text-[18px] font-bold ${flight ? "" : "earn-pop"}`}
+                    >
+                      +{earnText}
+                    </span>
+                    <span className="ml-0.5 text-[12px] font-semibold">回饋</span>
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* 票券的退訂條件寫在金額底下、付款按鈕上面：
@@ -574,22 +813,43 @@ export default function Checkout({
       {cart.length > 0 && (
         <div
           className="flex shrink-0 items-center overflow-hidden border-t border-[#e8eaed] bg-white px-[18px] pb-[calc(14px+env(safe-area-inset-bottom))] pt-3"
-          style={{ gap: atBottom ? 0 : 14, transition: "gap 320ms ease" }}
+          style={{ gap: collapsed ? 0 : 14, transition: "gap 320ms ease" }}
         >
           <div
             className="shrink-0 overflow-hidden"
             style={{
-              maxWidth: atBottom ? 0 : 190,
-              opacity: atBottom ? 0 : 1,
+              maxWidth: collapsed ? 0 : 240,
+              opacity: collapsed ? 0 : 1,
               transition:
                 "max-width 320ms cubic-bezier(.2,0,.2,1), opacity 240ms ease",
             }}
           >
             <p className="whitespace-nowrap text-[13px] text-[#a1a5ac]">
-              {allVouchers ? "實付 · 免寄送" : `實付 · 含運費 ${money(ship)}`}
+              {allVouchers
+                ? "實付 · 免寄送"
+                : freeShip
+                  ? "實付"
+                  : `實付 · 含運費 ${money(ship)}`}
             </p>
-            <p className="mt-[3px] whitespace-nowrap text-[22px] font-bold text-gray-800">
-              {money(payable)}
+            {/* 免運、回饋都做成金額旁的小標籤：這是唯一一直釘在畫面上的位置，
+                按下付款前最後一眼看得到這筆賺到什麼。免運有標籤了，上面那行就不重複寫 */}
+            <p className="mt-[3px] flex items-center gap-1.5 whitespace-nowrap text-[22px] font-bold text-gray-800">
+              <span className="mr-0.5">{money(payable)}</span>
+              {!allVouchers && freeShip && (
+                <span className="rounded-full bg-[#fff3f3] px-2 py-[3px] text-[12px] font-semibold leading-none text-[#ff5050]">
+                  免運
+                </span>
+              )}
+              {/* 標籤還在飛的時候先佔好位置但透明，落地才從「3%」的寬度展開 */}
+              {earnFull && (
+                <span
+                  ref={earnPillRef}
+                  className="inline-block overflow-hidden whitespace-nowrap rounded-full bg-[#fff3f3] px-2 py-[3px] text-[12px] font-semibold leading-none text-[#ff5050]"
+                  style={{ opacity: flight ? 0 : undefined }}
+                >
+                  +{earnText} 回饋
+                </span>
+              )}
             </p>
           </div>
           <button
@@ -602,7 +862,7 @@ export default function Checkout({
             }
             className="flex h-[52px] flex-1 items-center justify-center whitespace-nowrap rounded-full bg-[#ff5050] text-[16px] font-semibold text-white disabled:bg-gray-300"
           >
-            確認付款{atBottom ? ` ${money(payable)}` : ""}
+            確認付款{collapsed ? ` ${money(payable)}` : ""}
           </button>
         </div>
       )}
@@ -642,6 +902,20 @@ export default function Checkout({
             </div>
           </div>
         </div>
+      )}
+
+      {/* 飛行中的「3% 回饋」：樣子跟按鈕右上那顆一樣，蓋在最上層 */}
+      {flight && (
+        <span
+          ref={flyRef}
+          className="pointer-events-none absolute z-30 flex whitespace-nowrap rounded-full bg-[#ff5050] px-2.5 py-[5px] text-[12px] font-bold leading-none text-white shadow-[0_4px_12px_rgba(255,80,80,0.45)]"
+          style={{ left: flight.x, top: flight.y }}
+        >
+          3%
+          <span ref={flyRestRef} className="inline-block overflow-hidden">
+            <span className="pl-1">回饋</span>
+          </span>
+        </span>
       )}
 
       {toast && (
