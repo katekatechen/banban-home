@@ -72,7 +72,6 @@ export default function Checkout({
   // 「全部折抵」按鈕上的閃光跟 3% 標籤，就是為了這個空白的起點做的提示
   const [points, setPoints] = useState("");
   const [removeTarget, setRemoveTarget] = useState<CartItem | null>(null);
-  const [atBottom, setAtBottom] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -81,8 +80,12 @@ export default function Checkout({
   const rootRef = useRef<HTMLDivElement>(null);
   const nudgeTagRef = useRef<HTMLSpanElement>(null);
   const flyRef = useRef<HTMLSpanElement>(null);
-  // 飛行標籤裡「回饋」兩個字：起飛前先收掉，只剩「3%」
-  const flyRestRef = useRef<HTMLSpanElement>(null);
+  // 飛行標籤的文字層與「計算中」icon 層：起飛前文字淡出、標籤縮成圓、icon 轉起來
+  const flyTextRef = useRef<HTMLSpanElement>(null);
+  const flyIconRef = useRef<HTMLSpanElement>(null);
+  // 明細的「實付金額」那一列：它進到畫面裡，底部列就收起左邊、按鈕撐滿
+  const payRowRef = useRef<HTMLDivElement>(null);
+  const [payVisible, setPayVisible] = useState(false);
   const earnPillRef = useRef<HTMLSpanElement>(null);
   // 落地時飛行標籤的寬度：底部的「+x 回饋」從這個寬度展開成整句
   const expandFrom = useRef<number | null>(null);
@@ -171,23 +174,30 @@ export default function Checkout({
   const earnFull = earnApplies && payable === 0;
   const earnNudge = earnApplies && !earnFull && REWARD_BALANCE >= subtotal;
 
-  // 捲到最底、已經看得到金額明細時，底部操作列左邊的「實付」收起來，
-  // 金額改寫進按鈕裡（照現行版）
-  const handleScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    setAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 8);
-  };
-  useEffect(handleScroll, [cart.length]);
+  // 明細的「實付金額」整列進到畫面裡時，底部操作列左邊的「實付」收起來，
+  // 金額改寫進按鈕裡、按鈕撐滿（照現行版）
+  const hasItems = cart.length > 0;
+  useEffect(() => {
+    const row = payRowRef.current;
+    const sc = scrollRef.current;
+    if (!row || !sc) return;
+    const io = new IntersectionObserver(
+      ([e]) => setPayVisible(e.intersectionRatio > 0.99),
+      { root: sc, threshold: [0, 0.5, 1] },
+    );
+    io.observe(row);
+    return () => io.disconnect();
+  }, [frame, hasItems]);
 
   // 起飛：等底部列的「+x 回饋」排好位置（這時還是透明的）再量終點。
-  // 分三段：①「3% 回饋」先把「回饋」收掉、縮成「3%」 ② 拋物線掉進底部列
-  // ③ 落地後底部的「+x 回饋」從「3%」的寬度展開成整句（見下一個 effect）
+  // 分三段：①「3% 回饋」縮成一顆紅色小圓、裡面轉起「計算中」的 icon，停一下
+  // ② 拋物線掉進底部列 ③ 落地後底部的「+x 回饋」從小圓展開成整句（見下一個 effect）
   useLayoutEffect(() => {
     if (!flight) return;
     const root = rootRef.current;
     const fly = flyRef.current;
-    const rest = flyRestRef.current;
+    const text = flyTextRef.current;
+    const icon = flyIconRef.current;
     const land = () => {
       setFlight(null);
       setLanded((n) => n + 1);
@@ -197,20 +207,38 @@ export default function Checkout({
     const pill = earnPillRef.current;
     const pillShown = !!pill && pill.getBoundingClientRect().width > 0;
     const target = pillShown ? pill : earnRowRef.current;
-    if (!root || !fly || !rest || !target) return land();
+    if (!root || !fly || !text || !icon || !target) return land();
     if (target.getBoundingClientRect().width === 0) return land();
 
     let anim: Animation | null = null;
-    const restW = rest.getBoundingClientRect().width;
-    const shrink = rest.animate(
+    let hold: number | null = null;
+    const MORPH = 260;
+    // 計算中的小 icon 轉多久才掉下去：夠看出「在算」，又不會拖
+    const HOLD = 320;
+    const W = fly.offsetWidth;
+    const D = fly.offsetHeight;
+    const ease = "cubic-bezier(.4,0,.2,1)";
+    const shrink = fly.animate([{ width: `${W}px` }, { width: `${D}px` }], {
+      duration: MORPH,
+      easing: ease,
+      fill: "forwards",
+    });
+    const textOut = text.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: MORPH * 0.55,
+      fill: "forwards",
+    });
+    const iconIn = icon.animate(
       [
-        { width: `${restW}px`, opacity: 1 },
-        { width: "0px", opacity: 0 },
+        { opacity: 0, transform: "scale(.5)" },
+        { opacity: 1, transform: "scale(1)" },
       ],
-      { duration: 220, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" },
+      { delay: MORPH * 0.45, duration: MORPH * 0.55, easing: ease, fill: "forwards" },
     );
     shrink.onfinish = () => {
-      // 縮完才量：標籤變窄了，中心點跟著移
+      hold = window.setTimeout(drop, HOLD);
+    };
+    const drop = () => {
+      // 縮完才量：標籤變成小圓了，中心點跟著移
       const t = target.getBoundingClientRect();
       const f = fly.getBoundingClientRect();
       // 底部標籤比較矮：落地時縮到跟它一樣高，接手時才不會跳一下
@@ -253,12 +281,15 @@ export default function Checkout({
       };
     };
     return () => {
+      if (hold) window.clearTimeout(hold);
       shrink.cancel();
+      textOut.cancel();
+      iconIn.cancel();
       anim?.cancel();
     };
   }, [flight]);
 
-  // 落地：底部的「+x 回饋」從「3%」那顆的寬度與實心紅，展開成整句、轉成淡紅底
+  // 落地：底部的「+x 回饋」從那顆小圓的寬度與實心紅，展開成整句、轉成淡紅底
   useLayoutEffect(() => {
     const from = expandFrom.current;
     expandFrom.current = null;
@@ -267,7 +298,8 @@ export default function Checkout({
     const full = pill.getBoundingClientRect().width;
     const a = pill.animate(
       [
-        { width: `${from}px`, backgroundColor: "#ff5050", color: "#ffffff" },
+        // 字從透明開始浮現：剛落地時只是一顆紅色小圓，不會露出被裁掉的半截字
+        { width: `${from}px`, backgroundColor: "#ff5050", color: "rgba(255,80,80,0)" },
         {
           width: `${full}px`,
           backgroundColor: "#fff3f3",
@@ -291,10 +323,9 @@ export default function Checkout({
     setPoints(String(maxRedeem));
   };
 
-  // 底部列左邊那塊（實付＋標籤）捲到底就收起來。例外：
-  // 3% 標籤飛行中不收（落點不能在半空中消失）；整筆折抵時也不收，
-  // 「免運」「+x 回饋」要一直留在按下付款前最後一眼看得到的地方
-  const collapsed = atBottom && !flight && !earnFull;
+  // 底部列左邊那塊（實付＋標籤）在明細的實付金額出現在畫面裡時收起來、按鈕撐滿。
+  // 例外：3% 標籤飛行中不收，落點不能在半空中消失
+  const collapsed = payVisible && !flight;
 
   const toggleSelect = (id: string) =>
     setDeselected((d) =>
@@ -346,7 +377,6 @@ export default function Checkout({
 
       <div
         ref={scrollRef}
-        onScroll={handleScroll}
         className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain bg-white px-4 pb-5"
       >
         {cart.length === 0 ? (
@@ -623,11 +653,11 @@ export default function Checkout({
               )}
             </div>
 
-            {/* 整筆都用回饋付掉了（實付 0）就沒有要付的錢，付款方式整塊收起來 */}
-            {payable > 0 && (
+            {/* 整筆都用回饋付掉了（實付 0）就沒有要付的錢：付款方式反灰、不能點 */}
             <button
+              disabled={payable === 0}
               onClick={() => showToast("更換付款方式這版還沒做")}
-              className={`${CARD} mt-3 block w-full p-4 text-left`}
+              className={`${CARD} mt-3 block w-full p-4 text-left transition-opacity duration-200 disabled:opacity-40`}
             >
               <div className="flex items-center justify-between">
                 <p className="flex items-center gap-2 text-[15px] font-semibold text-gray-800">
@@ -676,7 +706,6 @@ export default function Checkout({
                 </span>
               </p>
             </button>
-            )}
 
             {/* 有酒品盲盒時多一個「已滿 18 歲」的勾選，不勾不能付款（規格要求）。
                 樣式照現行 App 結帳頁：淡紅底的一整塊、深色方形勾選框，
@@ -754,7 +783,7 @@ export default function Checkout({
                 </div>
               )}
               <div className="my-3.5 h-px bg-[#eef0f1]" />
-              <div className="flex items-baseline justify-between">
+              <div ref={payRowRef} className="flex items-baseline justify-between">
                 <span className="text-[16px] font-bold text-gray-800">
                   實付金額
                 </span>
@@ -908,12 +937,32 @@ export default function Checkout({
       {flight && (
         <span
           ref={flyRef}
-          className="pointer-events-none absolute z-30 flex whitespace-nowrap rounded-full bg-[#ff5050] px-2.5 py-[5px] text-[12px] font-bold leading-none text-white shadow-[0_4px_12px_rgba(255,80,80,0.45)]"
+          className="pointer-events-none absolute z-30 block overflow-hidden whitespace-nowrap rounded-full bg-[#ff5050] px-2.5 py-[5px] text-[12px] font-bold leading-none text-white shadow-[0_4px_12px_rgba(255,80,80,0.45)]"
           style={{ left: flight.x, top: flight.y }}
         >
-          3%
-          <span ref={flyRestRef} className="inline-block overflow-hidden">
-            <span className="pl-1">回饋</span>
+          <span ref={flyTextRef} className="block">
+            3% 回饋
+          </span>
+          {/* 計算中：白色細圈上一段弧在轉 */}
+          <span
+            ref={flyIconRef}
+            className="absolute inset-0 flex items-center justify-center opacity-0"
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              className="animate-spin"
+            >
+              <circle cx="12" cy="12" r="9" stroke="rgba(255,255,255,.35)" strokeWidth="3.5" />
+              <path
+                d="M21 12a9 9 0 0 0-9-9"
+                stroke="white"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+              />
+            </svg>
           </span>
         </span>
       )}
