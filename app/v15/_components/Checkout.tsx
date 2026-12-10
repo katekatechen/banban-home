@@ -958,9 +958,9 @@ export default function Checkout({
                   一進結帳頁就已經免運（滿額）就直接顯示，不播 */}
               {!allVouchers && freeShip && (
                 <span
-                  // 底色用 AFFOGATO 的 Green/600（#06C292，DS 裡標「price up」，跟收藏頁漲幅同色），
-                  // 綠色講「好消息」：免運一眼就跟紅色的回饋分開
-                  className={`inline-flex h-5 items-center gap-[3px] rounded-full bg-[#06c292] pl-1.5 pr-2 text-[13px] font-semibold leading-none text-white ${freeByReward && mounted.current ? "pill-grow" : ""}`}
+                  // 底色用 AFFOGATO 的 Cyan/500（#00B8DB）：DS 裡的藍系是 Cyan，600 偏暗，500 比較亮、鮮明，
+                  // 藍色讓免運一眼就跟紅色的回饋分開
+                  className={`inline-flex h-5 items-center gap-[3px] rounded-full bg-[#00b8db] pl-1.5 pr-2 text-[13px] font-semibold leading-none text-white ${freeByReward && mounted.current ? "pill-grow" : ""}`}
                 >
                   {/* 跟「送至」卡同一個貨車圖示 */}
                   <svg
@@ -1020,7 +1020,7 @@ export default function Checkout({
                 }}
               >
                 {!allVouchers && freeShip && (
-                  <span className="inline-flex h-5 items-center gap-[3px] rounded-full bg-[#06c292] pl-1.5 pr-2 text-[13px] font-semibold leading-none text-white">
+                  <span className="inline-flex h-5 items-center gap-[3px] rounded-full bg-[#00b8db] pl-1.5 pr-2 text-[13px] font-semibold leading-none text-white">
                     <svg
                       width="14"
                       height="14"
