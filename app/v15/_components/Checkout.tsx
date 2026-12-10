@@ -960,12 +960,12 @@ export default function Checkout({
                 <span
                   // 底色用 AFFOGATO 的 Green/600（#06C292，DS 裡標「price up」，跟收藏頁漲幅同色），
                   // 綠色講「好消息」：免運一眼就跟紅色的回饋分開
-                  className={`inline-flex items-center gap-[3px] rounded-full bg-[#06c292] py-[3px] pl-1.5 pr-2 text-[12px] font-bold leading-none text-white ${freeByReward && mounted.current ? "pill-grow" : ""}`}
+                  className={`inline-flex h-5 items-center gap-[3px] rounded-full bg-[#06c292] pl-1.5 pr-2 text-[13px] font-semibold leading-none text-white ${freeByReward && mounted.current ? "pill-grow" : ""}`}
                 >
                   {/* 跟「送至」卡同一個貨車圖示 */}
                   <svg
-                    width="15"
-                    height="15"
+                    width="14"
+                    height="14"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -985,7 +985,7 @@ export default function Checkout({
               {earnFull && (
                 <span
                   ref={earnPillRef}
-                  className="inline-block overflow-hidden whitespace-nowrap rounded-full bg-white px-2 py-[3px] text-[12px] font-bold leading-none text-[#ff3b3b] shadow-[inset_0_0_0_1px_#ff3b3b]"
+                  className="inline-flex h-5 items-center overflow-hidden whitespace-nowrap rounded-full bg-white px-2 text-[13px] font-semibold leading-none text-[#ff3b3b] shadow-[inset_0_0_0_1px_#ff3b3b]"
                   style={{ opacity: flight ? 0 : undefined }}
                 >
                   +{earnText}
@@ -1020,10 +1020,10 @@ export default function Checkout({
                 }}
               >
                 {!allVouchers && freeShip && (
-                  <span className="inline-flex items-center gap-[3px] rounded-full bg-[#06c292] py-[3px] pl-1.5 pr-2 text-[12px] font-bold leading-none text-white">
+                  <span className="inline-flex h-5 items-center gap-[3px] rounded-full bg-[#06c292] pl-1.5 pr-2 text-[13px] font-semibold leading-none text-white">
                     <svg
-                      width="15"
-                      height="15"
+                      width="14"
+                      height="14"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -1040,7 +1040,7 @@ export default function Checkout({
                   </span>
                 )}
                 {earnFull && (
-                  <span className="inline-block whitespace-nowrap rounded-full bg-white px-2 py-[3px] text-[12px] font-bold leading-none text-[#ff3b3b] shadow-[inset_0_0_0_1px_#ff3b3b]">
+                  <span className="inline-flex h-5 items-center whitespace-nowrap rounded-full bg-white px-2 text-[13px] font-semibold leading-none text-[#ff3b3b] shadow-[inset_0_0_0_1px_#ff3b3b]">
                     +{earnText} 回饋
                   </span>
                 )}
