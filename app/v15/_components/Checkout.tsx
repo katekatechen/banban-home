@@ -27,6 +27,24 @@ const CARD_LAST = "4242";
 
 // 現行 App 的金額寫法是 NT$119，數字跟 NT$ 之間不空格
 const money = (n: number) => `NT$${n.toLocaleString()}`;
+
+// 按下去的觸覺回饋：Android 走 navigator.vibrate；
+// iOS Safari 沒有 vibrate，iOS 18 起點一下 switch 樣式的 checkbox 會震一下，借這個做
+function haptic() {
+  if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+    navigator.vibrate(12);
+    return;
+  }
+  const label = document.createElement("label");
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.setAttribute("switch", "");
+  label.appendChild(input);
+  label.style.display = "none";
+  document.body.appendChild(label);
+  label.click();
+  document.body.removeChild(label);
+}
 // 淺灰卡：現行版把頁面底色留白，資訊區塊自己是灰的
 const CARD = "rounded-[14px] bg-[#f3f5f7]";
 // 「修改」「更換」這類次要操作在現行版是青色，不是品牌紅
@@ -327,6 +345,7 @@ export default function Checkout({
   }, [landed]);
 
   const redeemAll = () => {
+    haptic();
     const root = rootRef.current;
     const tag = nudgeTagRef.current;
     // 只有標籤在、而且這一按會折滿（拿得到 3%）才飛
@@ -350,8 +369,8 @@ export default function Checkout({
   const collapsed = payVisible && !flight;
 
   // 「折抵／應付」那列收回去的時候還要顯示最後一次的數字
-  const lastRewardRow = useRef({ reward: 0, payable: 0 });
-  if (reward > 0) lastRewardRow.current = { reward, payable };
+  const lastRewardRow = useRef({ reward: 0 });
+  if (reward > 0) lastRewardRow.current = { reward };
   const rewardRow = lastRewardRow.current;
   // 進頁面後才出現的「免運」才播長出來的動畫
   const mounted = useRef(false);
@@ -669,9 +688,12 @@ export default function Checkout({
                 </div>
                 {/* 回饋夠整筆折抵、但還沒折滿：提示做在解法本身上，
                     按鈕右上角掛「3% 回饋」，標籤上掃一道光，不另外寫一段話 */}
+                {/* 已經折到上限就沒東西可按了：反灰、不能點（也不會再震），
+                    自己改數字或清除後恢復 */}
                 <button
                   onClick={redeemAll}
-                  className="relative shrink-0 rounded-[12px] bg-[#1d2839] px-[18px] text-[15px] font-semibold text-white"
+                  disabled={reward >= maxRedeem}
+                  className="relative shrink-0 rounded-[12px] bg-[#1d2839] px-[18px] text-[15px] font-semibold text-white transition-opacity duration-200 disabled:opacity-40"
                 >
                   全部折抵
                   {earnNudge && (
@@ -684,7 +706,7 @@ export default function Checkout({
                   )}
                 </button>
               </div>
-              {/* 現行 App：左邊紅字折抵、右邊灰字應付 */}
+              {/* 輸入框下方只留紅字折抵，應付金額看底部列 */}
               {/* 輸入折抵金額時，「折抵／應付」這列由上往下推出來（高度從 0 長開、字往下滑進來）；
                   清空時反過來收回去，收的過程沿用最後一次的數字，字不會先消失 */}
               <div
@@ -705,7 +727,6 @@ export default function Checkout({
                     }}
                   >
                     <span className="text-[#ff5050]">折抵 −{money(rewardRow.reward)}</span>
-                    <span className="text-[#6b7280]">應付 {money(rewardRow.payable)}</span>
                   </div>
                 </div>
               </div>
@@ -835,9 +856,9 @@ export default function Checkout({
                 </>
               )}
               {reward > 0 && (
-                <div className="mt-2.5 flex justify-between text-[15px] text-[#ff5050]">
-                  <span>回饋折抵</span>
-                  <span>−{money(reward)}</span>
+                <div className="mt-2.5 flex justify-between text-[15px]">
+                  <span className="text-gray-500">回饋折抵</span>
+                  <span className="text-[#ff5050]">−{money(reward)}</span>
                 </div>
               )}
               <div className="my-3.5 h-px bg-[#eef0f1]" />
@@ -850,7 +871,8 @@ export default function Checkout({
                 </span>
               </div>
               {/* 明細最後是「這筆會拿到什麼」：獨立一張小卡，跟上面的金額計算分開，
-                  免得被看成退款或少付。標題用「3% 購物回饋」，跟按鈕上那顆標籤同一個詞 */}
+                  免得被看成退款或少付。標題直接講結果「這筆訂單賺 +x」，規則放小字；
+                  右邊「已賺到」章讓它讀起來是拿到手的東西，不是一段說明 */}
               {earnFull && (
                 <div className="mt-4 flex items-center gap-3 rounded-[12px] border border-[#ffe0e0] bg-[#fff6f6] px-3.5 py-3">
                   <img
@@ -859,8 +881,17 @@ export default function Checkout({
                     className="size-7 shrink-0"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-semibold text-gray-800">
-                      3% 購物回饋
+                    {/* 數字也是飛行標籤的備用落點：飛行中透明，落地才彈出來 */}
+                    <p className="whitespace-nowrap text-[14px] font-semibold text-gray-800">
+                      這筆訂單賺{" "}
+                      <span
+                        key={landed}
+                        ref={earnRowRef}
+                        className={`inline-block text-[16px] font-bold text-[#ff5050] ${flight ? "" : "earn-pop"}`}
+                        style={{ opacity: flight ? 0 : undefined }}
+                      >
+                        +{earnText}
+                      </span>
                     </p>
                     {/* 兩句各自一行，寬度不夠時才不會斷出孤字 */}
                     <p className="mt-0.5 text-[12px] leading-[1.45] text-[#8a9099]">
@@ -868,20 +899,24 @@ export default function Checkout({
                       <span className="block">一年內總共可領取</span>
                     </p>
                   </div>
-                  {/* 數字也是飛行標籤的備用落點：飛行中透明，落地才彈出來 */}
-                  <p
-                    className="shrink-0 whitespace-nowrap text-[#ff5050]"
-                    style={{ opacity: flight ? 0 : undefined }}
+                  <span
+                    key={`got-${landed}`}
+                    className={`flex shrink-0 items-center gap-1 rounded-full bg-[#ff5050] py-1 pl-1.5 pr-2.5 text-[12px] font-semibold leading-none text-white ${flight ? "opacity-0" : "earn-pop"}`}
                   >
-                    <span
-                      key={landed}
-                      ref={earnRowRef}
-                      className={`inline-block text-[18px] font-bold ${flight ? "" : "earn-pop"}`}
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
                     >
-                      +{earnText}
-                    </span>
-                    <span className="ml-0.5 text-[12px] font-semibold">回饋</span>
-                  </p>
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                    已賺到
+                  </span>
                 </div>
               )}
             </div>
@@ -942,7 +977,7 @@ export default function Checkout({
                   className="inline-block overflow-hidden whitespace-nowrap rounded-full bg-[#fff3f3] px-2 py-[3px] text-[12px] font-semibold leading-none text-[#ff5050]"
                   style={{ opacity: flight ? 0 : undefined }}
                 >
-                  +{earnText} 回饋
+                  +{earnText}
                 </span>
               )}
             </p>
