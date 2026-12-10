@@ -1002,9 +1002,50 @@ export default function Checkout({
                 { shipping: ship, rewardUsed: reward },
               )
             }
-            className="flex h-[52px] flex-1 items-center justify-center whitespace-nowrap rounded-full bg-[#ff5050] text-[16px] font-semibold text-white disabled:bg-gray-300"
+            className="relative flex h-[52px] flex-1 items-center justify-center whitespace-nowrap rounded-full bg-[#ff5050] text-[16px] font-semibold text-white disabled:bg-gray-300"
           >
             確認付款{collapsed ? ` ${money(payable)}` : ""}
+            {/* 按鈕撐滿、左邊的實付收起來時，免運跟 +x 不跟著消失，
+                改掛到按鈕右上角（跟「全部折抵」上那顆 3% 標籤同一種掛法）。
+                等左邊收得差不多才淡入，往回捲時立刻退掉 */}
+            {((!allVouchers && freeShip) || earnFull) && (
+              <span
+                aria-hidden={!collapsed}
+                className="pointer-events-none absolute -top-[9px] right-4 flex items-center gap-1"
+                style={{
+                  opacity: collapsed ? 1 : 0,
+                  transform: collapsed ? "translateY(0)" : "translateY(4px)",
+                  transition: "opacity 220ms ease, transform 280ms cubic-bezier(.2,0,0,1)",
+                  transitionDelay: collapsed ? "200ms" : "0ms",
+                }}
+              >
+                {!allVouchers && freeShip && (
+                  <span className="inline-flex items-center gap-[3px] rounded-full bg-[#06c292] py-[3px] pl-1.5 pr-2 text-[12px] font-bold leading-none text-white">
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M2.5 7.5h10v9h-10Z" />
+                      <path d="M12.5 10.5h4l3 3v3h-7Z" />
+                      <circle cx="6" cy="18" r="1.6" />
+                      <circle cx="16.5" cy="18" r="1.6" />
+                    </svg>
+                    免運
+                  </span>
+                )}
+                {earnFull && (
+                  <span className="inline-block whitespace-nowrap rounded-full bg-white px-2 py-[3px] text-[12px] font-bold leading-none text-[#ff3b3b] shadow-[inset_0_0_0_1px_#ff3b3b]">
+                    +{earnText} 回饋
+                  </span>
+                )}
+              </span>
+            )}
           </button>
         </div>
       )}
