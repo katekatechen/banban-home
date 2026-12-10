@@ -189,19 +189,39 @@ body {
   animation: tagEnter 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* 結帳頁「全部折抵」按鈕：回饋夠整筆折抵但還沒折滿時，一道光從左掃到右，
-   掃完停一下再來，不要一直閃到讓人煩 */
-@keyframes redeemGlint {
-  0% {
-    transform: translateX(-120%) skewX(-20deg);
+/* 結帳頁「全部折抵」右上的「3% 回饋」標籤：底色是品牌紅系的漸層，慢慢往左流動。
+   漸層頭尾同色、寬度設成兩倍，位置從 0% 走到 200% 剛好一個循環，接縫看不出來。
+   上緣一條細白內光、下緣一點深色，讓標籤有一點立體的質感 */
+@keyframes earnFlow {
+  from {
+    background-position: 0% 50%;
   }
-  32%,
-  100% {
-    transform: translateX(260%) skewX(-20deg);
+  to {
+    background-position: 200% 50%;
   }
 }
-.redeem-glint {
-  animation: redeemGlint 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+.earn-flow {
+  background-image: linear-gradient(
+    110deg,
+    #ff3b3b 0%,
+    #ff5a4a 22%,
+    #ff9077 42%,
+    #ff5a4a 60%,
+    #ff3b3b 78%,
+    #ff3b3b 100%
+  );
+  background-size: 200% 100%;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0 rgba(180, 20, 20, 0.18),
+    0 2px 6px rgba(255, 59, 59, 0.35);
+  animation: earnFlow 4.8s linear infinite;
+}
+/* 同時有進場動畫時兩個一起跑（同一個 animation 屬性只能寫一次，不然會互相蓋掉） */
+.earn-flow.tag-enter {
+  animation:
+    tagEnter 520ms cubic-bezier(0.16, 1, 0.3, 1) both,
+    earnFlow 4.8s linear infinite;
 }
 
 /* 結帳頁的「已達成」標籤：折滿的那一下彈出來，有「解鎖」的感覺 */
@@ -1653,4 +1673,35 @@ body {
     transform: translateY(0) scale(1);
     opacity: 1;
   }
+}
+
+/* 結帳頁底部列的「免運」：因為填了折抵才免運時，從金額旁邊長出來。
+   delay 讓它跟在上面「折抵」那列推出來之後，看得出是同一個動作的結果。
+   只從小長到原大小、慢慢停下來，不放大過頭再彈回（太俏皮） */
+@keyframes pillGrow {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.pill-grow {
+  transform-origin: left center;
+  animation: pillGrow 360ms cubic-bezier(0.2, 0, 0, 1) 160ms both;
+}
+
+/* 3% 標籤縮成小圓後，裡面的數字一直往上捲（10 格 × 12px） */
+@keyframes digitRoll {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-120px);
+  }
+}
+.digit-roll {
+  animation: digitRoll 700ms linear infinite;
 }

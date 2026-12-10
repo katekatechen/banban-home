@@ -143,7 +143,7 @@ let orders: Order[] = [
       },
     ],
     subtotal: 387,
-    shipping: 60,
+    shipping: 75,
     rewardUsed: 0,
     payment: "card",
     cardLast4: "4242",
