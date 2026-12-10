@@ -101,8 +101,10 @@ export default function Checkout({
   // 飛行標籤的文字層與「計算中」icon 層：起飛前文字淡出、標籤縮成圓、icon 轉起來
   const flyTextRef = useRef<HTMLSpanElement>(null);
   const flyIconRef = useRef<HTMLSpanElement>(null);
+  const flySolidRef = useRef<HTMLSpanElement>(null);
   // 明細的「實付金額」那一列：它進到畫面裡，底部列就收起左邊、按鈕撐滿
   const payRowRef = useRef<HTMLDivElement>(null);
+  const earnCardRef = useRef<HTMLDivElement>(null);
   const [payVisible, setPayVisible] = useState(false);
   // 底部列左邊「實付＋標籤」的實際內容寬度：拿來做寬度動畫，按鈕才會一次縮放到位
   const barLeftRef = useRef<HTMLDivElement>(null);
@@ -196,11 +198,13 @@ export default function Checkout({
   const earnFull = earnApplies && payable === 0;
   const earnNudge = earnApplies && !earnFull && REWARD_BALANCE >= subtotal;
 
-  // 明細的「實付金額」整列進到畫面裡時，底部操作列左邊的「實付」收起來，
-  // 金額改寫進按鈕裡、按鈕撐滿（照現行版）
+  // 明細最後一塊整個進到畫面裡時，底部操作列左邊的「實付」收起來，
+  // 金額改寫進按鈕裡、按鈕撐滿（照現行版）。
+  // 有「這筆訂單賺 +x」卡時等滑到那張卡才收，免得底部的免運、+x 還沒看完就消失；
+  // 沒有那張卡就看「實付金額」那列
   const hasItems = cart.length > 0;
   useEffect(() => {
-    const row = payRowRef.current;
+    const row = (earnFull ? earnCardRef.current : null) ?? payRowRef.current;
     const sc = scrollRef.current;
     if (!row || !sc) return;
     const io = new IntersectionObserver(
@@ -209,10 +213,10 @@ export default function Checkout({
     );
     io.observe(row);
     return () => io.disconnect();
-  }, [frame, hasItems]);
+  }, [frame, hasItems, earnFull]);
 
   // 起飛：等底部列的「+x 回饋」排好位置（這時還是透明的）再量終點。
-  // 分三段：①「3% 回饋」往右邊收成一顆紅色小圓（漸層是由右往左流，收向右邊比較順），
+  // 分三段：①「3% 回饋」往右邊收成一顆紅色小圓（貼著按鈕角收，位置不跑掉），
   //   裡面數字開始跑，像在算這筆能拿多少，停一下
   // ② 拋物線掉進底部列 ③ 落地後底部的「+x 回饋」從小圓展開成整句（見下一個 effect）
   useLayoutEffect(() => {
@@ -260,6 +264,11 @@ export default function Checkout({
       ],
       { delay: MORPH * 0.45, duration: MORPH * 0.55, easing: ease, fill: "forwards" },
     );
+    // 漸層在縮的前半段退成實心紅，數字出現時已經是單色
+    const solid = flySolidRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: MORPH * 0.5,
+      fill: "forwards",
+    });
     shrink.onfinish = () => {
       hold = window.setTimeout(drop, HOLD);
     };
@@ -311,11 +320,12 @@ export default function Checkout({
       shrink.cancel();
       textOut.cancel();
       iconIn.cancel();
+      solid?.cancel();
       anim?.cancel();
     };
   }, [flight]);
 
-  // 落地：底部的「+x 回饋」從那顆小圓的寬度與實心紅，展開成整句、轉成淡紅底
+  // 落地：底部的「+x」從那顆小圓的寬度展開成完整標籤，從實心紅轉成白底紅框紅字
   useLayoutEffect(() => {
     const from = expandFrom.current;
     expandFrom.current = null;
@@ -330,13 +340,13 @@ export default function Checkout({
         // 字從透明開始浮現：剛落地時只是一顆紅色小圓，不會露出被裁掉的半截字
         {
           clipPath: `inset(0 ${cut}px 0 0 round 999px)`,
-          backgroundColor: "#ff5050",
-          color: "rgba(255,80,80,0)",
+          backgroundColor: "#ff3b3b",
+          color: "rgba(255,59,59,0)",
         },
         {
           clipPath: "inset(0 0px 0 0 round 999px)",
-          backgroundColor: "#fff3f3",
-          color: "#ff5050",
+          backgroundColor: "#ffffff",
+          color: "#ff3b3b",
         },
       ],
       { duration: 380, easing: "cubic-bezier(.2,.9,.3,1.1)" },
@@ -838,8 +848,8 @@ export default function Checkout({
                 <>
                   <div className="mt-2.5 flex justify-between text-[15px]">
                     <span className="text-gray-500">運費</span>
-                    <span style={{ color: freeShip ? "#ff5050" : "#1e2939" }}>
-                      {freeShip ? "免運" : money(ship)}
+                    <span className="text-gray-800">
+                      {money(freeShip ? 0 : ship)}
                     </span>
                   </div>
                   {/* 還要付運費：講最快的解法（折一點回饋就免運） */}
@@ -874,7 +884,9 @@ export default function Checkout({
                   免得被看成退款或少付。標題直接講結果「這筆訂單賺 +x」，規則放小字；
                   右邊「已賺到」章讓它讀起來是拿到手的東西，不是一段說明 */}
               {earnFull && (
-                <div className="mt-4 flex items-center gap-3 rounded-[12px] border border-[#ffe0e0] bg-[#fff6f6] px-3.5 py-3">
+                <div
+                  ref={earnCardRef}
+                  className="mt-4 flex items-center gap-3 rounded-[12px] border border-[#ffe0e0] bg-[#fff6f6] px-3.5 py-3">
                   <img
                     src="/figma/reward-icon-hero.svg"
                     alt=""
@@ -893,30 +905,11 @@ export default function Checkout({
                         +{earnText}
                       </span>
                     </p>
-                    {/* 兩句各自一行，寬度不夠時才不會斷出孤字 */}
-                    <p className="mt-0.5 text-[12px] leading-[1.45] text-[#8a9099]">
-                      <span className="block">送達 7 天後開始天天發放，</span>
-                      <span className="block">一年內總共可領取</span>
+                    {/* 一行講完：先講什麼時候開始，再講怎麼拿（分 365 天、每天進帳） */}
+                    <p className="mt-0.5 whitespace-nowrap text-[12px] leading-[1.45] text-[#8a9099]">
+                      商品送達 7 天後開始，分 365 天每天入帳
                     </p>
                   </div>
-                  <span
-                    key={`got-${landed}`}
-                    className={`flex shrink-0 items-center gap-1 rounded-full bg-[#ff5050] py-1 pl-1.5 pr-2.5 text-[12px] font-semibold leading-none text-white ${flight ? "opacity-0" : "earn-pop"}`}
-                  >
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="3"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M20 6 9 17l-5-5" />
-                    </svg>
-                    已賺到
-                  </span>
                 </div>
               )}
             </div>
@@ -965,8 +958,26 @@ export default function Checkout({
                   一進結帳頁就已經免運（滿額）就直接顯示，不播 */}
               {!allVouchers && freeShip && (
                 <span
-                  className={`inline-block rounded-full bg-[#fff3f3] px-2 py-[3px] text-[12px] font-semibold leading-none text-[#ff5050] ${freeByReward && mounted.current ? "pill-grow" : ""}`}
+                  // 底色用 AFFOGATO 的 Green/600（#06C292，DS 裡標「price up」，跟收藏頁漲幅同色），
+                  // 綠色講「好消息」：免運一眼就跟紅色的回饋分開
+                  className={`inline-flex items-center gap-[3px] rounded-full bg-[#06c292] py-[3px] pl-1.5 pr-2 text-[12px] font-bold leading-none text-white ${freeByReward && mounted.current ? "pill-grow" : ""}`}
                 >
+                  {/* 跟「送至」卡同一個貨車圖示 */}
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M2.5 7.5h10v9h-10Z" />
+                    <path d="M12.5 10.5h4l3 3v3h-7Z" />
+                    <circle cx="6" cy="18" r="1.6" />
+                    <circle cx="16.5" cy="18" r="1.6" />
+                  </svg>
                   免運
                 </span>
               )}
@@ -974,7 +985,7 @@ export default function Checkout({
               {earnFull && (
                 <span
                   ref={earnPillRef}
-                  className="inline-block overflow-hidden whitespace-nowrap rounded-full bg-[#fff3f3] px-2 py-[3px] text-[12px] font-semibold leading-none text-[#ff5050]"
+                  className="inline-block overflow-hidden whitespace-nowrap rounded-full bg-white px-2 py-[3px] text-[12px] font-bold leading-none text-[#ff3b3b] shadow-[inset_0_0_0_1px_#ff3b3b]"
                   style={{ opacity: flight ? 0 : undefined }}
                 >
                   +{earnText}
@@ -1046,7 +1057,12 @@ export default function Checkout({
             animationDelay: `-${flight.phase}ms`,
           }}
         >
-          <span ref={flyTextRef} className="block">
+          {/* 開始算數字時蓋上一層實心紅，漸層退掉：跑數字的小圓是單色的 */}
+          <span
+            ref={flySolidRef}
+            className="absolute inset-0 bg-[#ff3b3b] opacity-0"
+          />
+          <span ref={flyTextRef} className="relative block">
             3% 回饋
           </span>
           {/* 算回饋中：小圓裡的數字一直往上跑，像計數器在轉。

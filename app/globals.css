@@ -189,15 +189,15 @@ body {
   animation: tagEnter 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* 結帳頁「全部折抵」右上的「3% 回饋」標籤：底色是品牌紅系的漸層，慢慢往左流動。
-   漸層頭尾同色、寬度設成兩倍，位置從 0% 走到 200% 剛好一個循環，接縫看不出來。
+/* 結帳頁「全部折抵」右上的「3% 回饋」標籤：底色是品牌紅系的漸層，由左往右慢慢流動。
+   漸層頭尾同色、寬度設成兩倍，位置從 200% 走回 0% 剛好一個循環，接縫看不出來。
    上緣一條細白內光、下緣一點深色，讓標籤有一點立體的質感 */
 @keyframes earnFlow {
   from {
-    background-position: 0% 50%;
+    background-position: 200% 50%;
   }
   to {
-    background-position: 200% 50%;
+    background-position: 0% 50%;
   }
 }
 .earn-flow {
