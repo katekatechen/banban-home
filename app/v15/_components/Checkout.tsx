@@ -225,7 +225,9 @@ export default function Checkout({
     const fly = flyRef.current;
     const text = flyTextRef.current;
     const icon = flyIconRef.current;
+    // 落地那一刻才震：觸感對上「標籤掉進來」，跟回饋分頁數字跑完才震同一種語言
     const land = () => {
+      haptic();
       setFlight(null);
       setLanded((n) => n + 1);
     };
@@ -355,11 +357,13 @@ export default function Checkout({
   }, [landed]);
 
   const redeemAll = () => {
-    haptic();
     const root = rootRef.current;
     const tag = nudgeTagRef.current;
     // 只有標籤在、而且這一按會折滿（拿得到 3%）才飛
-    if (earnNudge && root && tag && maxRedeem >= subtotal) {
+    const willFly = earnNudge && !!root && !!tag && maxRedeem >= subtotal;
+    // 有飛行動畫：等落地才震（見 land）；沒有飛行：按下就震，不然完全沒觸感
+    if (!willFly) haptic();
+    if (willFly && root && tag) {
       const r = root.getBoundingClientRect();
       const b = tag.getBoundingClientRect();
       const flow = tag
