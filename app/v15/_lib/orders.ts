@@ -61,7 +61,8 @@ export type Order = {
   subtotal: number;
   shipping: number;
   rewardUsed: number;
-  payment: "card" | "reward";
+  // transfer：匯款。錢不是當下付的，訂單成立後才去轉帳
+  payment: "card" | "reward" | "transfer";
   cardLast4?: string;
   // 已經送出取消申請。取消不是按了就成立，是請團隊去處理，
   // 所以這裡只記「申請送出了」，狀態還是處理中，等團隊那邊有結果才會變
@@ -675,7 +676,11 @@ const today = () => {
 // 票券付完款會先以「開立中」出現在我的票券，等 3TEZ 真的把票開出來才能用
 export function placeOrder(
   items: CartItem[],
-  opts: { shipping: number; rewardUsed: number },
+  opts: {
+    shipping: number;
+    rewardUsed: number;
+    payment?: "card" | "transfer";
+  },
 ): Order {
   const { iso, compact } = today();
   const serial = String(Math.floor(100000 + Math.random() * 900000));
@@ -696,8 +701,12 @@ export function placeOrder(
     subtotal,
     shipping: opts.shipping,
     rewardUsed: opts.rewardUsed,
-    payment: opts.rewardUsed >= subtotal + opts.shipping ? "reward" : "card",
-    cardLast4: "4242",
+    // 回饋折完沒有餘額要付，就不是刷卡也不是匯款了
+    payment:
+      opts.rewardUsed >= subtotal + opts.shipping
+        ? "reward"
+        : (opts.payment ?? "card"),
+    cardLast4: opts.payment === "transfer" ? undefined : "4242",
     ...BUYER,
   };
   orders = [order, ...orders];

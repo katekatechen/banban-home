@@ -215,7 +215,13 @@ export default function OrderDetail({
             <div className="mt-6 flex flex-col gap-3">
               <Info
                 label="付款方式"
-                value={order.payment === "reward" ? "回饋折抵" : "信用卡"}
+                value={
+                  order.payment === "reward"
+                    ? "回饋折抵"
+                    : order.payment === "transfer"
+                      ? "匯款"
+                      : "信用卡"
+                }
               />
               {order.payment === "card" && order.cardLast4 && (
                 <Info label="卡號" value={`**** ${order.cardLast4}`} />

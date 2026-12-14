@@ -11,6 +11,7 @@ import {
 import { REWARD_BALANCE } from "../_lib/mock-data";
 import { isBlindBoxProduct } from "../_lib/blindbox";
 import { isVoucher } from "../_lib/vouchers";
+import { EASING } from "../_lib/page-transition";
 
 // 結帳頁：從購物車頁的「立即結帳」或商品細節頁的「立即結帳」進來，
 // 版型照現行 App 的結帳頁：白底、資訊分成幾塊淺灰卡（送至／回饋折抵／付款方式），
@@ -24,6 +25,13 @@ const ADDRESS = {
   full: "台北市內湖區瑞光路 335 號",
 };
 const CARD_LAST = "4242";
+
+type SavedCard = { id: string; brand: "visa" | "master"; last4: string };
+
+const BRAND_NAME: Record<SavedCard["brand"], string> = {
+  visa: "Visa",
+  master: "Mastercard",
+};
 
 // 現行 App 的金額寫法是 NT$119，數字跟 NT$ 之間不空格
 const money = (n: number) => `NT$${n.toLocaleString()}`;
@@ -70,7 +78,11 @@ export default function Checkout({
   // 運費與折抵一起帶出去，外面要拿這些建訂單
   onPaid: (
     paidIds: string[],
-    totals: { shipping: number; rewardUsed: number },
+    totals: {
+      shipping: number;
+      rewardUsed: number;
+      payment: "card" | "transfer";
+    },
   ) => void;
   onClose: () => void;
 }) {
@@ -160,6 +172,25 @@ export default function Checkout({
   // 這次要結的有酒品盲盒，就要先勾「我已年滿 18 歲」
   const needAdult = selectedItems.some((it) => isBlindBoxProduct(it.card.id));
   const [adult, setAdult] = useState(false);
+  // 付款方式：刷卡或匯款。匯款是訂單成立後才去轉帳，所以不是「現在付錢」，
+  // 按鈕的字跟卡上的說明都要跟著換
+  const [method, setMethod] = useState<"card" | "transfer">("card");
+  const [picking, setPicking] = useState(false);
+  // 存著的信用卡。可以移除，移光了付款方式就只剩匯款
+  const [cards, setCards] = useState<SavedCard[]>([
+    { id: "c1", brand: "visa", last4: CARD_LAST },
+    { id: "c2", brand: "master", last4: "8831" },
+  ]);
+  const [cardId, setCardId] = useState<string | null>("c1");
+  const card = cards.find((c) => c.id === cardId) ?? cards[0];
+  // 移除卡片：拿掉的是正在用的那張，就換下一張；一張都不剩就改成匯款
+  const removeCard = (id: string) => {
+    const left = cards.filter((c) => c.id !== id);
+    setCards(left);
+    if (id !== cardId) return;
+    setCardId(left[0]?.id ?? null);
+    if (left.length === 0) setMethod("transfer");
+  };
   const cartCount = cartCountOf(items);
   const subtotal = selectedItems.reduce(
     (sum, it) => sum + it.card.price * it.qty,
@@ -747,10 +778,8 @@ export default function Checkout({
             </div>
 
             {/* 整筆都用回饋付掉了（實付 0）就沒有要付的錢：付款方式反灰、不能點 */}
-            <button
-              disabled={payable === 0}
-              onClick={() => showToast("更換付款方式這版還沒做")}
-              className={`${CARD} mt-3 block w-full p-4 text-left transition-opacity duration-200 disabled:opacity-40`}
+            <div
+              className={`${CARD} mt-3 p-4 transition-opacity duration-200 ${payable === 0 ? "pointer-events-none opacity-40" : ""}`}
             >
               <div className="flex items-center justify-between">
                 <p className="flex items-center gap-2 text-[15px] font-semibold text-gray-800">
@@ -769,16 +798,30 @@ export default function Checkout({
                   </svg>
                   付款方式
                 </p>
-                <span className={LINK}>更換</span>
+                <button onClick={() => setPicking(true)} className={LINK}>
+                  更換
+                </button>
               </div>
+
+              {/* 卡上只講現在選的那個，要換的話由下面那張 sheet 處理 */}
               <div className="mt-3.5 flex items-center gap-3">
-                <span className="flex h-[23px] w-[34px] items-center justify-center rounded-[4px] bg-white text-[10px] font-extrabold italic text-[#1a1f71]">
-                  VISA
-                </span>
-                <span className="text-[16px] text-gray-800">
-                  Visa ···· {CARD_LAST}
-                </span>
+                {method === "card" && card ? (
+                  <>
+                    <CardMark brand={card.brand} />
+                    <span className="text-[16px] text-gray-800">
+                      {BRAND_NAME[card.brand]} ···· {card.last4}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <TransferMark />
+                    <span className="text-[16px] text-gray-800">匯款</span>
+                  </>
+                )}
               </div>
+
+              {/* 刷卡講的是跨國手續費，匯款講的是錢還沒付：
+                  兩件事都是「按下去之後會發生什麼」，所以放同一個位置 */}
               <p className="mt-3 flex items-start gap-[7px] text-[13px] leading-[1.5] text-[#a1a5ac]">
                 <svg
                   width="14"
@@ -795,10 +838,12 @@ export default function Checkout({
                   <path d="M12 10v4M12 17h.01" />
                 </svg>
                 <span>
-                  本筆交易為跨國交易，發卡銀行可能加收國外交易手續費；此費用由發卡銀行收取，非本店收取。
+                  {method === "card"
+                    ? "本筆交易為跨國交易，發卡銀行可能加收國外交易手續費；此費用由發卡銀行收取，非本店收取。"
+                    : "訂單成立後會提供匯款帳號，收到款項才會開始處理這筆訂單。"}
                 </span>
               </p>
-            </button>
+            </div>
 
             {/* 有酒品盲盒時多一個「已滿 18 歲」的勾選，不勾不能付款（規格要求）。
                 樣式照現行 App 結帳頁：淡紅底的一整塊、深色方形勾選框，
@@ -1003,12 +1048,13 @@ export default function Checkout({
             onClick={() =>
               onPaid(
                 selectedItems.map((it) => it.card.id),
-                { shipping: ship, rewardUsed: reward },
+                { shipping: ship, rewardUsed: reward, payment: method },
               )
             }
             className="relative flex h-[52px] flex-1 items-center justify-center whitespace-nowrap rounded-full bg-[#ff5050] text-[16px] font-semibold text-white disabled:bg-gray-300"
           >
-            確認付款{collapsed ? ` ${money(payable)}` : ""}
+            {method === "transfer" && payable > 0 ? "確認下單" : "確認付款"}
+            {collapsed ? ` ${money(payable)}` : ""}
             {/* 按鈕撐滿、左邊的實付收起來時，免運跟 +x 不跟著消失，
                 改掛到按鈕右上角（跟「全部折抵」上那顆 3% 標籤同一種掛法）。
                 等左邊收得差不多才淡入，往回捲時立刻退掉 */}
@@ -1129,6 +1175,25 @@ export default function Checkout({
         </span>
       )}
 
+      {/* 換付款方式：由下往上的 sheet，疊在結帳頁之上，點背景或選完就關 */}
+      <MethodSheet
+        open={picking}
+        method={method}
+        cards={cards}
+        cardId={cardId}
+        onRemoveCard={removeCard}
+        onPick={(m, id) => {
+          setMethod(m);
+          if (id) setCardId(id);
+          setPicking(false);
+        }}
+        onClose={() => setPicking(false)}
+        onAddCard={() => {
+          setPicking(false);
+          showToast("新增信用卡這版還沒做");
+        }}
+      />
+
       {toast && (
         <div className="pointer-events-none absolute inset-x-0 top-24 z-20 flex justify-center px-4">
           <p
@@ -1141,5 +1206,339 @@ export default function Checkout({
       )}
     </div>,
     frame,
+  );
+}
+
+// 換付款方式的 sheet。開著的時候才掛上去，關掉等動畫跑完才卸，
+// 不然會直接消失不會往下滑
+function MethodSheet({
+  open,
+  method,
+  cards,
+  cardId,
+  onPick,
+  onRemoveCard,
+  onClose,
+  onAddCard,
+}: {
+  open: boolean;
+  method: "card" | "transfer";
+  cards: SavedCard[];
+  cardId: string | null;
+  onPick: (m: "card" | "transfer", id?: string) => void;
+  onRemoveCard: (id: string) => void;
+  onClose: () => void;
+  onAddCard: () => void;
+}) {
+  const [mounted, setMounted] = useState(false);
+  const [shown, setShown] = useState(false);
+  // 編輯模式：卡片右邊換成「移除」。匯款沒有東西可以移，所以不受影響
+  const [editing, setEditing] = useState(false);
+  // 往下拖：按住的那一刻記起點，拖多少就跟著往下多少，放開時超過門檻才關
+  const dragFrom = useRef<number | null>(null);
+  const [drag, setDrag] = useState(0);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      // 兩層 rAF 才切到就位，確保瀏覽器真的畫過畫面外那一幀
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setShown(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    }
+    setShown(false);
+    setEditing(false);
+    setDrag(0);
+    const t = window.setTimeout(() => setMounted(false), 300);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
+  if (!mounted) return null;
+
+  return (
+    <div className="absolute inset-0 z-[85]" role="dialog" aria-modal="true">
+      <div
+        onClick={onClose}
+        className="absolute inset-0 bg-[#111827]/50"
+        style={{ opacity: shown ? 1 : 0, transition: "opacity 250ms ease" }}
+      />
+      <div
+        className="absolute inset-x-0 bottom-0 rounded-t-3xl bg-white px-5 pb-[calc(env(safe-area-inset-bottom)+20px)] pt-5 sm:pb-[30px]"
+        style={{
+          transform: shown ? `translateY(${drag}px)` : "translateY(100%)",
+          // 手指還在上面的時候不要補間，不然會黏手
+          transition: drag > 0 ? "none" : `transform 300ms ${EASING}`,
+        }}
+      >
+        {/* 上緣這一塊負責往下滑關閉。只掛在這裡不掛整張：整張都吃 pointer
+            capture 的話，底下選項的 click 會被攔走 */}
+        <div
+          onPointerDown={(e) => {
+            dragFrom.current = e.clientY;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (dragFrom.current === null) return;
+            setDrag(Math.max(0, e.clientY - dragFrom.current));
+          }}
+          onPointerUp={() => {
+            // 拖超過 90 就當作要關，不到就彈回去
+            if (drag > 90) onClose();
+            dragFrom.current = null;
+            setDrag(0);
+          }}
+          onPointerCancel={() => {
+            dragFrom.current = null;
+            setDrag(0);
+          }}
+          className="-mx-5 -mt-5 touch-none px-5 pb-1 pt-5"
+        >
+          <div className="mx-auto h-1 w-10 rounded-full bg-[#e5e7eb]" />
+        </div>
+        <div className="mt-4 flex items-center justify-between">
+          <p className="text-[17px] font-semibold text-gray-800">付款方式</p>
+          {cards.length > 0 && (
+            <button
+              onClick={() => setEditing((v) => !v)}
+              className={LINK}
+            >
+              {editing ? "完成" : "編輯"}
+            </button>
+          )}
+        </div>
+
+        <div className="mt-2 flex flex-col">
+          {cards.map((c) => (
+            <MethodRow
+              key={c.id}
+              on={method === "card" && c.id === cardId}
+              onClick={() => onPick("card", c.id)}
+              onRemove={() => onRemoveCard(c.id)}
+              editing={editing}
+            >
+              <CardMark brand={c.brand} bg="#f3f4f6" />
+              <span className="text-[16px] text-gray-800">
+                {BRAND_NAME[c.brand]} ···· {c.last4}
+              </span>
+            </MethodRow>
+          ))}
+          {/* 編輯模式在整理卡片，匯款沒有東西可以整理，
+              所以反灰不能點，免得看起來像「這個也可以刪」 */}
+          <MethodRow
+            on={method === "transfer"}
+            onClick={() => onPick("transfer")}
+            note="訂單成立後提供匯款帳號，收到款項才開始處理"
+            editing={editing}
+            dim={editing}
+          >
+            <TransferMark bg="#f3f4f6" />
+            <span className="text-[16px] text-gray-800">匯款</span>
+          </MethodRow>
+        </div>
+
+        {/* 新增信用卡不是第三種付款方式，所以沒有圓鈕。
+            但它跟上面那幾列對齊、字重跟顏色也一樣，不特別強調 */}
+        <button
+          onClick={onAddCard}
+          className="flex w-full items-center gap-3 rounded-[12px] px-1 py-3 text-left active:bg-black/5"
+        >
+          {/* 沒有圓鈕，但空出同寬同高的位置，卡別圖示才跟上面幾列對得齊。
+              編輯模式下圓鈕都收掉了，這個佔位也要一起收 */}
+          <span
+            className="block h-[23px] shrink-0"
+            style={{
+              width: editing ? 0 : 20,
+              marginRight: editing ? -12 : 0,
+              transition:
+                "width 240ms cubic-bezier(.3,0,.2,1), margin-right 240ms cubic-bezier(.3,0,.2,1)",
+            }}
+          />
+          <span className="flex h-[23px] w-[34px] shrink-0 items-center justify-center text-gray-700">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </span>
+          <span className="text-[16px] text-gray-800">新增信用卡</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// 付款方式的一個選項。選到的打勾，整列都可以點，說明掛在名稱下面
+function MethodRow({
+  on,
+  onClick,
+  note,
+  onRemove,
+  editing,
+  dim,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  // 需要先講清楚的才給說明，信用卡那幾列不給：
+  // 兩張卡重複同一句話，而且跨國手續費在結帳頁的卡上已經講過一次
+  note?: string;
+  // 有這個才刪得掉。匯款沒有東西可以刪，所以不給
+  onRemove?: () => void;
+  editing?: boolean;
+  // 反灰且不能點
+  dim?: boolean;
+  children: React.ReactNode;
+}) {
+  // 編輯模式下這一列在被整理，不是在被選，所以圓鈕收掉、垃圾桶推進來。
+  // 兩邊都用寬度補間，位置是連續移動的，不是瞬間換一組東西
+  const trim = Boolean(editing);
+
+  return (
+    <div className="flex w-full items-start rounded-[12px] px-1 py-3">
+      <button
+        onClick={onClick}
+        disabled={dim || trim}
+        className="flex min-w-0 flex-1 items-start text-left transition-opacity duration-200 disabled:opacity-100 [&:disabled]:cursor-default"
+        style={{ opacity: dim ? 0.4 : 1 }}
+      >
+        <span
+          className="flex h-[23px] items-center overflow-hidden"
+          style={{
+            width: trim ? 0 : 20,
+            marginRight: trim ? 0 : 12,
+            opacity: trim ? 0 : 1,
+            transition:
+              "width 240ms cubic-bezier(.3,0,.2,1), margin-right 240ms cubic-bezier(.3,0,.2,1), opacity 160ms ease",
+          }}
+        >
+          <Radio on={on} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-3">{children}</span>
+          {note && (
+            <span className="mt-1.5 block text-[13px] leading-[1.5] text-[#a1a5ac]">
+              {note}
+            </span>
+          )}
+        </span>
+      </button>
+
+      {onRemove && (
+        <span
+          className="flex h-[23px] items-center overflow-hidden"
+          style={{
+            width: trim ? 28 : 0,
+            opacity: trim ? 1 : 0,
+            transition:
+              "width 240ms cubic-bezier(.3,0,.2,1), opacity 200ms ease",
+          }}
+        >
+          <button
+            onClick={onRemove}
+            aria-label="移除這張卡"
+            tabIndex={trim ? 0 : -1}
+            className="flex h-[23px] w-7 items-center justify-center rounded-full text-[#9aa3af] active:bg-black/5"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 6.5h16" />
+              <path d="M9.5 6.5V4.5h5v2" />
+              <path d="M6.5 6.5 7.5 20h9l1-13.5" />
+              <path d="M10.5 10v6M13.5 10v6" />
+            </svg>
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+// 單選圓鈕。放在每一列最前面，沒選到的也畫得出來，
+// 所以人一眼就知道這幾列是一組要選一個的東西
+function Radio({ on }: { on: boolean }) {
+  return (
+    <span className="shrink-0">
+      {on ? (
+        <span className="flex size-[20px] items-center justify-center rounded-full bg-[#ff5050]">
+          <span className="size-[7px] rounded-full bg-white" />
+        </span>
+      ) : (
+        <span className="block size-[20px] rounded-full border-[1.5px] border-[#d4d8de]" />
+      )}
+    </span>
+  );
+}
+
+// 卡別的標記。兩張卡並排的時候，卡別要比末四碼更快認出是哪一張，
+// 所以 Mastercard 畫它的雙圓，不用文字
+function CardMark({
+  brand,
+  bg = "#ffffff",
+}: {
+  brand: SavedCard["brand"];
+  bg?: string;
+}) {
+  return (
+    <span
+      className="flex h-[23px] w-[34px] shrink-0 items-center justify-center rounded-[4px]"
+      style={{ background: bg }}
+    >
+      {brand === "visa" ? (
+        <span className="text-[10px] font-extrabold italic text-[#1a1f71]">
+          VISA
+        </span>
+      ) : (
+        <svg width="26" height="16" viewBox="0 0 26 16">
+          <circle cx="10" cy="8" r="6.5" fill="#eb001b" />
+          <circle cx="16" cy="8" r="6.5" fill="#f79e1b" fillOpacity="0.85" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+// 匯款的圖示：跟信用卡那塊 VISA 一樣大，位置才對得齊。
+// 卡片上的底是白的，sheet 裡的底是淺灰，所以底色要能換
+function TransferMark({ bg = "#ffffff" }: { bg?: string }) {
+  return (
+    <span
+      className="flex h-[23px] w-[34px] shrink-0 items-center justify-center rounded-[4px] text-gray-700"
+      style={{ background: bg }}
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M3 9.5 12 4l9 5.5" />
+        <path d="M5.5 9.5v8M12 9.5v8M18.5 9.5v8" />
+        <path d="M3 20h18" />
+      </svg>
+    </span>
   );
 }
