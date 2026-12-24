@@ -6,8 +6,8 @@
 // 形狀照 LINE 禮物：固定出現在標題正上方，對話卡跟細節頁都是同一個，
 // 不壓在商品圖上。壓在圖上要為深淺底各做一套，位置也會跟著圖的構圖跑。
 
-// 文字跟著 icon 的紅走，取自 🎟️ 在 Apple 字體上的票身顏色
-const TICKET_RED = "#e8453c";
+// 文字用深灰：顏色留給 emoji 自己講，字只要讀得清楚就好
+const TAG_TEXT = "#4b5563";
 
 // 票券 emoji：各平台長得不一樣，顏色也不受我們控制，但辨識度比線稿 icon 高，
 // 而且不用再為淺底深底各畫一次
@@ -42,14 +42,15 @@ export function VoucherTagOnImage() {
   );
 }
 
-// 標題上方的一行小標。做法照 LINE 禮物：沒有底色、沒有外框，
-// icon 加一行彩色字，顏色跟 icon 同一個紅。不做成膠囊是故意的，
-// 有底色有外框就會像可以點的 chip，但這只是分類，不是按鈕。
+// 標題上方的一行小標。做法照 LINE 禮物：沒有底色、沒有外框，icon 加一行字。
+// 不做成膠囊是故意的，有底色有外框就會像可以點的 chip，但這只是分類，不是按鈕。
+// 字是深灰不是紅：紅在這套介面裡是品牌色，給真正要被點的東西用，
+// 一個分類標籤佔著紅色會把視線從標題跟價格搶走。
 export default function VoucherTag() {
   return (
     <span
       className="inline-flex w-fit items-center gap-1 text-[13px] font-medium leading-[18px]"
-      style={{ color: TICKET_RED }}
+      style={{ color: TAG_TEXT }}
     >
       <TicketIcon size={15} />
       電子票券
