@@ -77,10 +77,11 @@ type Box = { left: number; top: number; width: number; height: number };
 const FLY_MS = 420;
 // 少了一顆之後，剩下的往前補位用滑的，不是瞬間跳過去
 const CHIP_SLIDE_MS = 300;
-// 拉過這個長度放開才換一批；再拉也只長到 PULL_MAX_PX，拉不動就知道到頭了。
-// 門檻訂在上限的一半多一點，手指大概拉 40px 就到，不用拉到整隻手跨過螢幕
-const CHIP_PULL_PX = 28;
+// 拉到底才算數：長度到 PULL_MAX_PX 就拉不動了，那一刻線變深、底填起來、震一下，
+// 放開才換一批。線型全程維持虛線，虛線是這顆鈕的身分，
+// 換成實線它就變成一般按鈕了
 const PULL_MAX_PX = 56;
+const CHIP_PULL_PX = PULL_MAX_PX;
 const ROLL_OUT_MS = 180;
 const ROLL_IN_MS = 260;
 const MODE_TRANSITION_MS = 300;
@@ -100,17 +101,20 @@ const LIFT_MS = 340;
 // 切去其他分頁再切回來就不重播
 let heroIntroPlayed = false;
 
+// label 是膠囊上的字，prompt 才是點下去真正送出的話。
+// label 一律 8 個字以內（不含開頭 emoji）：一排橫向捲動，標籤越短同一屏
+// 露得出來的越多，而 Mixpanel 上第二第三顆就佔了 58% 的點擊
 const SUGGESTION_POOL = [
   // 電子票券的兩個入口放在最前面：預設只露出前三個，票券跟住宿要看得到
   {
     key: "voucher-coffee",
     prompt: "我想買星巴克的票券",
-    label: "☕️ 想用回饋換一杯星巴克嗎？",
+    label: "☕️ 換一杯星巴克",
   },
   {
     key: "voucher-stay",
     prompt: "我想看住宿券",
-    label: "🛏️ 最近有想去住一晚的地方嗎？",
+    label: "🛏️ 找個地方住一晚",
   },
   // 第三個放酒：點了直接出商品，不先問預算。
   // 這三個標籤是給還沒想好要幹嘛的人看的，問句問下去就又多一層，
@@ -118,28 +122,28 @@ const SUGGESTION_POOL = [
   {
     key: "wine-gift",
     prompt: "我想看看酒",
-    label: "🍷 想找支酒送人嗎？",
+    label: "🍷 找支酒送人",
   },
-  { key: "how-to-earn", prompt: "如何開始領取回饋", label: "✨ 如何開始領取回饋" },
+  { key: "how-to-earn", prompt: "如何開始領取回饋", label: "🌱 怎麼開始賺回饋" },
   {
     key: "is-cash",
     prompt: "AIFIAN 的回饋是現金嗎",
-    label: "💰 AIFIAN 的回饋是現金嗎",
+    label: "🪙 回饋是現金嗎",
   },
   {
     key: "restock-noodles",
     prompt: "推薦幾款好吃的乾拌麵給我",
-    label: "🍜 上次買的乾拌麵吃完了嗎？要不要補貨",
+    label: "🍜 推薦好吃的乾拌麵",
   },
   {
     key: "mid-autumn",
     prompt: "推薦適合中秋烤肉喝的酒",
-    label: "🔥 中秋烤肉想喝點什麼嗎？",
+    label: "🥮 中秋烤肉配什麼",
   },
   {
     key: "daily-reward",
     prompt: "我想看智能選品",
-    label: "📈 你的每日回饋突破 100 元！再買點智能選品？",
+    label: "📈 看看智能選品",
   },
 ];
 
@@ -184,17 +188,17 @@ const RETURNING_SUGGESTIONS: typeof SUGGESTION_POOL = [
   {
     key: "what-changed",
     prompt: "AIFIAN 改了什麼？",
-    label: "🆕 AIFIAN 改了什麼？",
+    label: "🆕 這次改了什麼",
   },
   {
     key: "earn-more",
     prompt: "今天還能多賺什麼？",
-    label: "💸 今天還能多賺什麼？",
+    label: "💰 今天還能賺什麼",
   },
   {
     key: "spend-rewards",
     prompt: "我的回饋可以換什麼？",
-    label: "🎁 我的回饋可以換什麼？",
+    label: "🎁 回饋可以換什麼",
   },
 ];
 
@@ -526,7 +530,7 @@ export default function V13HomePage() {
   const [dragging, setDragging] = useState(false);
   // 這一次拉有沒有震過：進到可以放手的範圍才震，而且只震一次
   const buzzed = useRef(false);
-  // 拉到放開就會換一批的程度了
+  // 拉到底了：放開就會換一批
   const armed = pull >= CHIP_PULL_PX;
   const [composerH, setComposerH] = useState(0);
   const composerHRef = useRef(0);
@@ -1880,10 +1884,10 @@ export default function V13HomePage() {
             aria-label="換一批"
             className="flex h-10 shrink-0 items-center justify-center rounded-full border"
             style={{
-              // 拉多長就長多長。拉到可以放手的時候整顆換個樣子：虛線收成實線、
-              // 線變深、底填起來。只換線型的話 1px 的差別在手機上看不出來
+              // 拉多長就長多長。拉到底的時候線變深、底填起來，
+              // 但線型一直是虛線：那是這顆鈕跟標籤分得開的地方
               width: 40 + pull,
-              borderStyle: armed ? "solid" : "dashed",
+              borderStyle: "dashed",
               borderColor: armed
                 ? glowDark
                   ? "#ffffff"
@@ -1891,10 +1895,12 @@ export default function V13HomePage() {
                 : glowDark
                   ? "rgba(255,255,255,0.45)"
                   : "#c9cfd6",
+              // 填白色半透明，不填灰：這顆鈕是浮在模糊的對話上面的，
+              // 實心灰會變成一塊貼上去的色塊，半透明的白才像同一層
               background: armed
                 ? glowDark
-                  ? "rgba(255,255,255,0.18)"
-                  : "#e5e7eb"
+                  ? "rgba(255,255,255,0.28)"
+                  : "rgba(255,255,255,0.75)"
                 : "transparent",
               transition: dragging
                 ? "border-color 120ms ease, background-color 120ms ease"
@@ -1911,8 +1917,13 @@ export default function V13HomePage() {
                   : armed
                     ? "brightness(0.35)"
                     : undefined,
-                transform: `rotate(${spin}deg)`,
-                transition: `transform ${ROLL_OUT_MS + ROLL_IN_MS}ms ${EASING}`,
+                // 跟著拉的進度轉：拉到底剛好轉滿一圈，放開換一批時 spin 也加
+                // 一圈，所以手指放開的那一刻角度是接上的，不會倒回去再轉一次。
+                // 沒拉到底就放開，它會跟著長度一起轉回原位
+                transform: `rotate(${spin + (pull / PULL_MAX_PX) * 360}deg)`,
+                transition: dragging
+                  ? "none"
+                  : `transform ${ROLL_OUT_MS + ROLL_IN_MS}ms ${EASING}`,
               }}
             />
           </button>
