@@ -2023,7 +2023,7 @@ export default function V13HomePage() {
             borderRadius: flying.to ? 18 : 999,
             background: flying.to ? "#1e2939" : "#f1f2f4",
             color: flying.to ? "#ffffff" : "#374151",
-            fontSize: 15,
+            fontSize: 14,
             opacity: flying.to ? 1 : 1,
             transition: flying.to
               ? `left ${FLY_MS}ms ${EASING}, top ${FLY_MS}ms ${EASING}, width ${FLY_MS}ms ${EASING}, height ${FLY_MS}ms ${EASING}, padding ${FLY_MS}ms ${EASING}, border-radius ${FLY_MS}ms ${EASING}, background-color ${FLY_MS}ms ease, color ${Math.round(FLY_MS / 2)}ms ease, font-size ${FLY_MS}ms ${EASING}`
@@ -2132,10 +2132,10 @@ export default function V13HomePage() {
 // 照 Grok：淺灰實底、沒有外框。外框會讓一整排看起來像很多個框線互相干擾，
 // 實底比較安靜，而且底下是模糊的對話，實底才讀得清楚
 const CHIP_CLASS =
-  "max-w-full rounded-[999px] bg-[#f1f2f4] px-4 py-[10px] text-left text-[15px] leading-[20px] text-[#374151]";
+  "max-w-full rounded-[999px] bg-[#f1f2f4] px-4 py-[11px] text-left text-[14px] leading-[18px] text-[#374151]";
 // 光暈版首頁（深靛藍到紫的底）：半透明白的玻璃膠囊、白字
 const CHIP_CLASS_DARK =
-  "max-w-full rounded-[999px] border border-white/30 bg-white/10 px-4 py-[10px] text-left text-[15px] leading-[20px] text-white backdrop-blur-[2px]";
+  "max-w-full rounded-[999px] border border-white/30 bg-white/10 px-4 py-[11px] text-left text-[14px] leading-[18px] text-white backdrop-blur-[2px]";
 
 // 改版公告卡：照既有元件 AFFOGATO modal（Mode=Light）做，不另外設計新元件。
 // 上方 modol_image 328×226、右上關閉鈕；內容區上下 24、左右 16，
