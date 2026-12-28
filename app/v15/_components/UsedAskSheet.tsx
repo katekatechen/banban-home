@@ -14,7 +14,7 @@ import { EASING } from "../_lib/page-transition";
 // 寫「部分店家」不寫「店家不會」：兩種店家都有，說死了對自動核銷的那些是錯的，
 // 也會讓用戶每次都白跑一趟。
 //
-// 用詞跟著廠商那一頁走：那顆按鈕叫「自行點擊已使用」，所以這裡寫「自行點選」，
+// 用詞跟著廠商那一頁走：那顆按鈕叫「自行標記已使用」，這裡照抄，
 // 他過去才認得出要找的是同一個東西。
 //
 // 按鈕寫「回去確認」不寫「回去點一下」：自動核銷的店家那一頁已經是已使用，
@@ -78,7 +78,7 @@ export default function UsedAskSheet({
         {/* 先講原因再講動作：不說「店家不會自動核銷」，他會覺得多此一舉。
             也先說清楚點了不能取消，不然他會以為這只是一個整理用的標記 */}
         <p className="mt-3 text-[14.5px] leading-[1.7] text-[#4a5565]">
-          {"部分店家不會自動核銷。請回到票券頁確認狀態，若仍顯示可使用，請自行點選「已使用」。此動作無法取消。"}
+          {"部分店家不會自動核銷。如果你已經使用票券，請開啟票券頁面點選「自行標記已使用」。此動作無法取消。"}
         </p>
 
         <div className="mt-6 flex flex-col gap-2">
@@ -87,7 +87,7 @@ export default function UsedAskSheet({
             className="h-12 w-full rounded-2xl bg-[#ff3b3b] text-[16px] font-semibold text-white active:scale-[0.98]"
             style={{ transition: "transform 150ms ease" }}
           >
-            已經用了，前往確認
+            已經使用了，返回確認
           </button>
           <button
             onClick={() => close(onClose)}
