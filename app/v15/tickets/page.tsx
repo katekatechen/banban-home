@@ -26,6 +26,7 @@ import {
   ticketExpiry,
   ticketState,
   usableTickets,
+  usedTickets,
   useTickets,
   type Ticket,
 } from "../_lib/orders";
@@ -44,11 +45,19 @@ import {
 // 票券是資產，會反覆打開，而且有期限壓力，要依到期日排。同一張票券在訂單裡
 // 是一筆付款明細，在這裡是一張能用的券。
 //
-// 只有兩個分頁：可使用、已失效。沒有「全部」——打開這一頁的時候想問的幾乎
+// 三個分頁：未使用、已使用、已失效。沒有「全部」，打開這一頁的時候想問的幾乎
 // 都是「我現在有什麼能用」，全部會把能用的跟死掉的混在一起。
 // 分頁一分，清單裡也不需要小標題了：同一個分頁狀態類別一致，細節由每一列自己講。
+//
+// 第一個分頁叫「未使用」不叫「可使用」。核銷通知不一定收得到，用戶也可能在
+// 廠商的頁面上自己點「已使用」，所以我們其實不知道這張還能不能用。
+// 「可使用」是一句我們做不到的保證，「未使用」只是在講我們這邊的紀錄狀態，
+// 而且它天生留了一個洞給用戶去填：既然是未使用，已使用就該是他能按的東西。
+//
+// 「已使用」從「已失效」拆出來：核銷是這張票最成功的結局，過期是最失敗的，
+// 收在同一個抽屜裡等於告訴用戶「你用掉的券跟你浪費掉的券是同一回事」。
 
-type Tab = "usable" | "dead";
+type Tab = "usable" | "used" | "dead";
 
 // 票根左邊圖的寬度，缺口就咬在這個位置上
 const IMAGE_W = 96;
@@ -80,7 +89,9 @@ export default function TicketsPage() {
   const list =
     tab === "usable"
       ? [...issuingTickets(), ...usableTickets()]
-      : deadTickets();
+      : tab === "used"
+        ? usedTickets()
+        : deadTickets();
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-white" style={style}>
@@ -95,14 +106,15 @@ export default function TicketsPage() {
         <div className="flex gap-2.5 px-4 pb-2 pt-4">
           {(
             [
-              ["usable", "可使用"],
+              ["usable", "未使用"],
+              ["used", "已使用"],
               ["dead", "已失效"],
             ] as const
           ).map(([key, label]) => (
             <button
               key={key}
               onClick={() => setTab(key)}
-              className={`rounded-full px-5 py-2 text-[15px] font-semibold ${
+              className={`shrink-0 rounded-full px-4 py-2 text-[15px] font-semibold ${
                 tab === key
                   ? "bg-[#1e2939] text-white"
                   : "border border-[#e5e7eb] text-gray-800"
@@ -115,7 +127,11 @@ export default function TicketsPage() {
 
         {list.length === 0 ? (
           <p className="px-5 py-[60px] text-center text-[14px] text-[#a1a5ac]">
-            {tab === "usable" ? "目前沒有可以使用的票券" : "沒有失效的票券"}
+            {tab === "usable"
+              ? "目前沒有未使用的票券"
+              : tab === "used"
+                ? "還沒有用掉的票券"
+                : "沒有失效的票券"}
           </p>
         ) : (
           <div className="flex flex-col gap-3 px-4 pt-1">
@@ -241,6 +257,7 @@ function TicketCard({
               : expiresAt
                 ? `${expiresAt} 到期`
                 : expiryLabel(v.expiry);
+
 
   // 票根造型：左邊圖滿版、右邊白色券面，兩塊交界處上下各挖一個圓缺口，
   // 中間一條虛線當撕線。缺口是用兩個 radial-gradient 遮罩把卡片咬掉，

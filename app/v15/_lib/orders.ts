@@ -41,7 +41,7 @@ export type Ticket = {
   // 通常幾秒，慢的時候久一點。這段期間票就該出現在列表上，
   // 讓人知道東西買到了，只是還不能開
   status: "issuing" | "unused" | "used";
-  // 核銷時間
+  // 核銷時間。status 是 used 時一定有
   usedAt?: string;
   // 被退訂掉了。退訂的單位是「同一個商品還沒用掉的那一整組」，
   // 不會只退其中一張，所以同一筆訂單裡已經核銷的那幾張不受影響，
@@ -427,6 +427,15 @@ let tickets: Ticket[] = [
     serial: "6305 1184 2297 4430",
     status: "unused",
   },
+  // 另一張已核銷的：用戶在廠商的票券頁上點了「已使用」，通知傳回來了
+  {
+    id: "T-662018-2",
+    orderId: "GO-20261124-662018",
+    voucherId: "dining-set",
+    serial: "9031 7724 6618 2205",
+    status: "used",
+    usedAt: "2026/12/27 19:05",
+  },
   // 買了沒用到過期：到期日寫在票上，不是商品上，商品本身還在賣
   {
     id: "T-114203-1",
@@ -550,6 +559,15 @@ export type TicketState =
   | "expired"
   | "voided";
 
+// 用掉的（不管誰說的）算一組，過期跟訂單取消算另一組。
+// 核銷是這張票最成功的結局，過期是最失敗的，收在同一個叫「失效」的
+// 抽屜裡等於告訴用戶「你用掉的券跟你浪費掉的券是同一回事」
+export const isUsed = (t: Ticket) => ticketState(t) === "used";
+export const isDead = (t: Ticket) => {
+  const s = ticketState(t);
+  return s === "expired" || s === "voided";
+};
+
 export function ticketState(t: Ticket): TicketState {
   // 還在開立就不用往下判了：沒有序號、沒有到期日，什麼都還沒成立
   if (t.status === "issuing") return "issuing";
@@ -579,13 +597,16 @@ export const usableTickets = () =>
     .filter((t) => ticketState(t) === "usable")
     .sort((a, b) => daysLeft(ticketExpiry(a)) - daysLeft(ticketExpiry(b)));
 
-// 已失效：核銷掉的、過期的、訂單被取消的都收在這裡，新的排前面
+// 已使用：用掉的，新的排前面。不跟過期、取消混在一起
+export const usedTickets = () =>
+  tickets
+    .filter(isUsed)
+    .sort((a, b) => (b.usedAt ?? "").localeCompare(a.usedAt ?? ""));
+
+// 已失效：過期的、訂單被取消的。這裡才是「沒用到就沒了」
 export const deadTickets = () =>
   tickets
-    .filter((t) => {
-      const s = ticketState(t);
-      return s !== "usable" && s !== "issuing";
-    })
+    .filter(isDead)
     .sort((a, b) => daysLeft(ticketExpiry(b)) - daysLeft(ticketExpiry(a)));
 
 export const usableTicketCount = () => usableTickets().length;
@@ -611,21 +632,18 @@ export function useUsableTicketCount() {
   );
 }
 
+function stamp(d = new Date()) {
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(
+    d.getHours(),
+  )}:${pad(d.getMinutes())}`;
+}
+
 // 核銷：把一張票標成已用掉，不能復原。
-// 目前畫面上沒有人呼叫它——票券憑證頁只出示條碼與 QR，實際核銷發生在店家端。
-// 之後要做消費者自己核銷（3TEZ 的主掃／自主核銷）再接回來
+// 只有一個來源：用戶在廠商的票券頁上點了「已使用」，廠商把核銷通知傳回來。
+// App 這邊沒有任何按鈕會造成核銷，我們只負責顯示
 export function redeemTicket(id: string) {
-  const d = new Date();
   tickets = tickets.map((t) =>
-    t.id === id
-      ? {
-          ...t,
-          status: "used" as const,
-          usedAt: `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(
-            d.getDate(),
-          )} ${pad(d.getHours())}:${pad(d.getMinutes())}`,
-        }
-      : t,
+    t.id === id ? { ...t, status: "used" as const, usedAt: stamp() } : t,
   );
   emit();
 }

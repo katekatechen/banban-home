@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import BackHeader from "./BackHeader";
 import RedeemSheet from "./RedeemSheet";
 import StatusBar from "./StatusBar";
+import UsedAskSheet from "./UsedAskSheet";
 import {
   daysLeft,
   EXPIRING_DAYS,
@@ -43,6 +44,9 @@ export default function TicketCertificate({
   const [closing, setClosing] = useState(false);
   // 核銷頁的內嵌 webview 是不是開著
   const [redeeming, setRedeeming] = useState(false);
+  // 從核銷頁回來之後問一次「用掉了嗎」。問的時機正好是他記得最清楚的時候，
+  // 比事後自己想起來要去標記可靠得多
+  const [asking, setAsking] = useState(false);
   // 訂閱票券：核銷之後這一頁要馬上變樣子
   useTickets();
   const ticket = getTicket(ticketId);
@@ -167,7 +171,7 @@ export default function TicketCertificate({
                   color: "#ffffff",
                 }}
               >
-                {usable ? "可使用" : stateLabel}
+                {usable ? "未使用" : stateLabel}
               </span>
             </div>
 
@@ -204,6 +208,14 @@ export default function TicketCertificate({
               >
                 開啟票券
               </button>
+              {/* 這一頁什麼都不說明。核銷怎麼運作、哪顆按鈕不能取消，
+                  都等他關掉票券頁之後那張 sheet 再講：那時候他看過那一頁，
+                  知道「已使用」長在哪裡，話才有對象。在他還沒看過之前就警告
+                  一顆他沒見過的按鈕，只是噪音。
+
+                  也不放「我已經使用了」。廠商的票券頁上已經有一顆「已使用」，
+                  我們再放一顆，兩顆長得像同一件事但份量完全不同 */}
+
             </div>
           ) : (
             canRebuy && (
@@ -225,7 +237,24 @@ export default function TicketCertificate({
           url={ticketUrl(ticket)}
           host="ez.3tgds.com"
           open={redeeming}
-          onClose={() => setRedeeming(false)}
+          onClose={() => {
+            setRedeeming(false);
+            // 只有還沒標記過的才問。已經是已使用了就不用再問一次
+            if (ticketState(ticket) === "usable") setAsking(true);
+          }}
+        />
+      )}
+
+      {ticket && (
+        <UsedAskSheet
+          open={asking}
+          // 「還沒點」就把票券頁再開一次：他已經說用掉了，少按一次是一次。
+          // 這裡不改任何狀態，核銷只能由他在那一頁上點，通知才會回來
+          onReopen={() => {
+            setAsking(false);
+            setRedeeming(true);
+          }}
+          onClose={() => setAsking(false)}
         />
       )}
     </div>,
