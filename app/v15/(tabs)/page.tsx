@@ -77,6 +77,9 @@ type Box = { left: number; top: number; width: number; height: number };
 const FLY_MS = 420;
 // 少了一顆之後，剩下的往前補位用滑的，不是瞬間跳過去
 const CHIP_SLIDE_MS = 300;
+// 拉過這個長度放開才換一批；再拉也只長到 PULL_MAX_PX，拉不動就知道到頭了
+const CHIP_PULL_PX = 36;
+const PULL_MAX_PX = 56;
 const ROLL_OUT_MS = 180;
 const ROLL_IN_MS = 260;
 const MODE_TRANSITION_MS = 300;
@@ -86,6 +89,10 @@ const FLY_TO_CART_MS = 650;
 const ANCHOR_TOP_PAD = 24;
 // 底部補空白時在內容結尾之後再多留一段，不要剛好卡死
 const ANCHOR_BOTTOM_GAP = 24;
+// 對話最後一則跟標籤列之間留的空隙，不然訊息會貼著標籤
+const CONTENT_BOTTOM_GAP = 16;
+// 飛完之後把整疊對話往上帶到定位的時間
+const LIFT_MS = 340;
 
 // 前三個是 Figma 上的原文案，首頁一打開就照這三個排，換一批才洗牌
 // 首頁的載入動畫（天空淡入、雲升起）只在打開頁面後第一次看到首頁時播，
@@ -97,12 +104,12 @@ const SUGGESTION_POOL = [
   {
     key: "voucher-coffee",
     prompt: "我想買星巴克的票券",
-    label: "想用回饋換一杯星巴克嗎？",
+    label: "☕️ 想用回饋換一杯星巴克嗎？",
   },
   {
     key: "voucher-stay",
     prompt: "我想看住宿券",
-    label: "最近有想去住一晚的地方嗎？",
+    label: "🛏️ 最近有想去住一晚的地方嗎？",
   },
   // 第三個放酒：點了直接出商品，不先問預算。
   // 這三個標籤是給還沒想好要幹嘛的人看的，問句問下去就又多一層，
@@ -110,28 +117,28 @@ const SUGGESTION_POOL = [
   {
     key: "wine-gift",
     prompt: "我想看看酒",
-    label: "想找支酒送人嗎？",
+    label: "🍷 想找支酒送人嗎？",
   },
-  { key: "how-to-earn", prompt: "如何開始領取回饋", label: "如何開始領取回饋" },
+  { key: "how-to-earn", prompt: "如何開始領取回饋", label: "✨ 如何開始領取回饋" },
   {
     key: "is-cash",
     prompt: "AIFIAN 的回饋是現金嗎",
-    label: "AIFIAN 的回饋是現金嗎",
+    label: "💰 AIFIAN 的回饋是現金嗎",
   },
   {
     key: "restock-noodles",
     prompt: "推薦幾款好吃的乾拌麵給我",
-    label: "上次買的乾拌麵吃完了嗎？要不要補貨",
+    label: "🍜 上次買的乾拌麵吃完了嗎？要不要補貨",
   },
   {
     key: "mid-autumn",
     prompt: "推薦適合中秋烤肉喝的酒",
-    label: "中秋烤肉想喝點什麼嗎？",
+    label: "🔥 中秋烤肉想喝點什麼嗎？",
   },
   {
     key: "daily-reward",
     prompt: "我想看智能選品",
-    label: "你的每日回饋突破 100 元！再買點智能選品？",
+    label: "📈 你的每日回饋突破 100 元！再買點智能選品？",
   },
 ];
 
@@ -176,17 +183,17 @@ const RETURNING_SUGGESTIONS: typeof SUGGESTION_POOL = [
   {
     key: "what-changed",
     prompt: "AIFIAN 改了什麼？",
-    label: "AIFIAN 改了什麼？",
+    label: "🆕 AIFIAN 改了什麼？",
   },
   {
     key: "earn-more",
     prompt: "今天還能多賺什麼？",
-    label: "今天還能多賺什麼？",
+    label: "💸 今天還能多賺什麼？",
   },
   {
     key: "spend-rewards",
     prompt: "我的回饋可以換什麼？",
-    label: "我的回饋可以換什麼？",
+    label: "🎁 我的回饋可以換什麼？",
   },
 ];
 
@@ -512,9 +519,10 @@ export default function V13HomePage() {
   const composerRef = useRef<HTMLDivElement>(null);
   // 建議標籤那一列：往前滑超過起點就換一批
   const chipRowRef = useRef<HTMLDivElement>(null);
-  const chipPulled = useRef(false);
   const chipTouchX = useRef<number | null>(null);
-  const CHIP_PULL_PX = 48;
+  // 換一批那顆被拉長了多少，拉過 CHIP_PULL_PX 放開才換
+  const [pull, setPull] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const [composerH, setComposerH] = useState(0);
   const composerHRef = useRef(0);
   const anchorMsgId = useRef<number | null>(null);
@@ -524,6 +532,8 @@ export default function V13HomePage() {
   const chipEls = useRef(new Map<string, HTMLElement>());
   const chipPrevX = useRef(new Map<string, number>());
   const pendingAnchor = useRef(false);
+  // 這一則是點標籤送出的：飛完才捲，不要兩個動作疊在一起
+  const anchorAfterFly = useRef(false);
   // 錨好之後一直握著，直到使用者自己動手捲。握著的時候不自動追底，
   // 回覆一段一段補上來也不會把提問擠出畫面
   const anchorHold = useRef(false);
@@ -532,6 +542,23 @@ export default function V13HomePage() {
     anchorHold.current = false;
   };
   const [showJump, setShowJump] = useState(false);
+
+  // 把提問捲到頂端。從標籤點進來的話要等它飛完才捲，
+  // 不然標籤一路飛到畫面最上面，底下的對話又同時在跑，兩個動作疊在一起很亂
+  const runAnchor = () => {
+    const el = scrollRef.current;
+    const anchor = anchorEl();
+    if (!el || !anchor) return false;
+    pendingAnchor.current = false;
+    stickToBottom.current = false;
+    const top =
+      el.scrollTop +
+      anchor.getBoundingClientRect().top -
+      el.getBoundingClientRect().top -
+      ANCHOR_TOP_PAD;
+    el.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    return true;
+  };
 
   const anchorEl = () =>
     anchorMsgId.current == null
@@ -720,22 +747,11 @@ export default function V13HomePage() {
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    syncAnchorSpacer();
+    // 標籤還在飛的時候先不動版面：空白一撐開，訊息會在飛到之前
+    // 就被推到畫面最上面，等於先跳一次再飛一次
+    if (!anchorAfterFly.current) syncAnchorSpacer();
     // 剛送出：把提問捲到頂端，只做這一次
-    if (pendingAnchor.current) {
-      const anchor = anchorEl();
-      if (anchor) {
-        pendingAnchor.current = false;
-        stickToBottom.current = false;
-        const top =
-          el.scrollTop +
-          anchor.getBoundingClientRect().top -
-          el.getBoundingClientRect().top -
-          ANCHOR_TOP_PAD;
-        el.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-        return;
-      }
-    }
+    if (pendingAnchor.current && runAnchor()) return;
     // 回覆一段一段吐出來的過程，只有本來就貼著底部才跟著往下
     if (stickToBottom.current) {
       el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
@@ -1187,8 +1203,20 @@ export default function V13HomePage() {
       setFreshKey(fresh.key);
       return [...rest, fresh];
     });
+    // 先別捲：等標籤飛完才把提問捲到頂端
     handleSend(s.prompt);
+    pendingAnchor.current = false;
+    stickToBottom.current = false;
+    anchorAfterFly.current = true;
   };
+
+  // 放開手之後才把長度收回去，而且要分兩次畫：補間動畫得先掛上去，
+  // 跟寬度同一次改的話瀏覽器不會補間，會卡在拉長的樣子
+  useEffect(() => {
+    if (dragging || pull === 0) return;
+    const r = requestAnimationFrame(() => setPull(0));
+    return () => cancelAnimationFrame(r);
+  }, [dragging, pull]);
 
   // 淡入完就把記號拿掉：帶著動畫的那顆下一輪會滑不動，
   // 因為動畫的 transform 蓋得過 inline style
@@ -1245,6 +1273,30 @@ export default function V13HomePage() {
       window.setTimeout(() => {
         el.style.opacity = "";
         setFlying(null);
+        if (anchorAfterFly.current) {
+          anchorAfterFly.current = false;
+          pendingAnchor.current = true;
+          // 撐開底部空白的瞬間，靠下對齊會失效、整疊彈到最上面，
+          // 而且這時候氣泡已經在內容最上面，scrollTop 補不回來。
+          // 所以用 transform 把整疊按回原位再放手滑上去，看得出是同一顆往上走
+          const inner = innerRef.current;
+          const was = el.getBoundingClientRect().top;
+          syncAnchorSpacer();
+          const lift = was - el.getBoundingClientRect().top;
+          if (inner && lift > 1) {
+            inner.style.transition = "none";
+            inner.style.transform = `translateY(${lift}px)`;
+            requestAnimationFrame(() => {
+              inner.style.transition = `transform ${LIFT_MS}ms ${EASING}`;
+              inner.style.transform = "translateY(0)";
+              window.setTimeout(() => {
+                inner.style.transition = "";
+                inner.style.transform = "";
+              }, LIFT_MS + 40);
+            });
+          }
+          runAnchor();
+        }
       }, FLY_MS);
     };
     // 氣泡不一定下一幀就在：從首頁點的話要等對話那層先長出來。
@@ -1631,10 +1683,12 @@ export default function V13HomePage() {
             if (Math.abs(dy) > 12) releaseAnchor();
             if (Math.abs(dy) > 12) revealHistoryBtn(dy > 0);
           }}
-          className="no-scrollbar h-full overflow-y-auto overscroll-contain px-4 pt-4 [mask-image:linear-gradient(to_bottom,transparent,black_16px)]"
-          style={{ paddingBottom: composerH }}
+          className="no-scrollbar flex h-full flex-col overflow-y-auto overscroll-contain px-4 pt-4 [mask-image:linear-gradient(to_bottom,transparent,black_16px)]"
+          style={{ paddingBottom: composerH + CONTENT_BOTTOM_GAP }}
         >
-          <div ref={innerRef} className="flex flex-col gap-6">
+          {/* mt-auto：內容還不夠高時整疊靠下，訊息就出現在輸入區正上方。
+              內容長到滿版之後 mt-auto 自己歸零，回到一般的由上往下 */}
+          <div ref={innerRef} className="mt-auto flex flex-col gap-6">
             {historyLoaded && (
               <>
                 <DateDivider label={PREVIOUS_CHAT_DATE} />
@@ -1768,39 +1822,34 @@ export default function V13HomePage() {
             往前滑超過起點也會換一批，照 Grok 的做法 */}
         <div
           ref={chipRowRef}
-          onScroll={() => {
-            const el = chipRowRef.current;
-            if (!el) return;
-            // iOS 跟 macOS 觸控板滑過起點時 scrollLeft 會變負的，
-            // 拉過 48 就換一批，手指還沒放開就先換，像下拉重整那樣
-            if (el.scrollLeft <= -CHIP_PULL_PX) {
-              if (!chipPulled.current) {
-                chipPulled.current = true;
-                rollSuggestions();
-              }
-            } else if (el.scrollLeft > -4) {
-              chipPulled.current = false;
-            }
-          }}
-          // 不是每個瀏覽器滑過起點都會讓 scrollLeft 變負的，所以手指這條
-          // 路自己算：已經在最左邊還繼續往右拉，拉過 48 就換一批
+          // 往左滑標籤：已經到最左邊還繼續拉，換一批那顆就被拉長，
+          // 拉過頭再放開才真的換。沒拉到就彈回去，等於反悔的機會。
+          // 手指還沒放就換的話，人不知道自己做了什麼，也收不回來
           onTouchStart={(e) => {
             chipTouchX.current = e.touches[0].clientX;
           }}
           onTouchMove={(e) => {
             const el = chipRowRef.current;
             if (!el || chipTouchX.current == null) return;
+            // 還有得捲就先讓它捲，手指的起點跟著走，放開手之前都不算拉
             if (el.scrollLeft > 0) {
               chipTouchX.current = e.touches[0].clientX;
+              if (pull !== 0) setPull(0);
               return;
             }
-            if (e.touches[0].clientX - chipTouchX.current >= CHIP_PULL_PX) {
-              chipTouchX.current = null;
-              rollSuggestions();
-            }
+            const dx = e.touches[0].clientX - chipTouchX.current;
+            setDragging(true);
+            // 越拉越沉：乘 0.55 再設上限，拉不到底就知道到頭了
+            setPull(dx <= 0 ? 0 : Math.min(PULL_MAX_PX, dx * 0.55));
           }}
           onTouchEnd={() => {
             chipTouchX.current = null;
+            if (pull >= CHIP_PULL_PX) rollSuggestions();
+            setDragging(false);
+          }}
+          onTouchCancel={() => {
+            chipTouchX.current = null;
+            setDragging(false);
           }}
           className="no-scrollbar relative -mx-4 flex items-center gap-2 overflow-x-auto px-4"
         >
@@ -1809,8 +1858,16 @@ export default function V13HomePage() {
           <button
             onClick={rollSuggestions}
             aria-label="換一批"
-            className="flex size-10 shrink-0 items-center justify-center rounded-full border border-dashed"
-            style={{ borderColor: glowDark ? "rgba(255,255,255,0.45)" : "#c9cfd6" }}
+            className="flex h-10 shrink-0 items-center justify-center rounded-full border"
+            style={{
+              borderColor: glowDark ? "rgba(255,255,255,0.45)" : "#c9cfd6",
+              // 拉多長就長多長，拉過頭虛線收成實線：放開會換一批的意思
+              width: 40 + pull,
+              borderStyle: pull >= CHIP_PULL_PX ? "solid" : "dashed",
+              transition: dragging
+                ? "none"
+                : `width ${CHIP_SLIDE_MS}ms ${EASING}`,
+            }}
           >
             <img
               src="/figma/v15-refresh.svg"
