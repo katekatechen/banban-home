@@ -77,8 +77,9 @@ type Box = { left: number; top: number; width: number; height: number };
 const FLY_MS = 420;
 // 少了一顆之後，剩下的往前補位用滑的，不是瞬間跳過去
 const CHIP_SLIDE_MS = 300;
-// 拉過這個長度放開才換一批；再拉也只長到 PULL_MAX_PX，拉不動就知道到頭了
-const CHIP_PULL_PX = 36;
+// 拉過這個長度放開才換一批；再拉也只長到 PULL_MAX_PX，拉不動就知道到頭了。
+// 門檻訂在上限的一半多一點，手指大概拉 40px 就到，不用拉到整隻手跨過螢幕
+const CHIP_PULL_PX = 28;
 const PULL_MAX_PX = 56;
 const ROLL_OUT_MS = 180;
 const ROLL_IN_MS = 260;
@@ -90,7 +91,7 @@ const ANCHOR_TOP_PAD = 24;
 // 底部補空白時在內容結尾之後再多留一段，不要剛好卡死
 const ANCHOR_BOTTOM_GAP = 24;
 // 對話最後一則跟標籤列之間留的空隙，不然訊息會貼著標籤
-const CONTENT_BOTTOM_GAP = 16;
+const CONTENT_BOTTOM_GAP = 24;
 // 飛完之後把整疊對話往上帶到定位的時間
 const LIFT_MS = 340;
 
@@ -523,6 +524,10 @@ export default function V13HomePage() {
   // 換一批那顆被拉長了多少，拉過 CHIP_PULL_PX 放開才換
   const [pull, setPull] = useState(0);
   const [dragging, setDragging] = useState(false);
+  // 這一次拉有沒有震過：進到可以放手的範圍才震，而且只震一次
+  const buzzed = useRef(false);
+  // 拉到放開就會換一批的程度了
+  const armed = pull >= CHIP_PULL_PX;
   const [composerH, setComposerH] = useState(0);
   const composerHRef = useRef(0);
   const anchorMsgId = useRef<number | null>(null);
@@ -1776,7 +1781,7 @@ export default function V13HomePage() {
           桌機預覽 34px），再加 Figma 上 8px 的間距 */}
       <div
         ref={composerRef}
-        className="absolute inset-x-0 bottom-0 z-20 flex flex-col gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+75px)] sm:pb-[97px]"
+        className="absolute inset-x-0 bottom-0 z-20 flex flex-col gap-3 px-4 pb-[calc(env(safe-area-inset-bottom)+75px)] sm:pb-[97px]"
       >
         {/* 只負責模糊，不鋪白：白是卡片的事。
             用遮罩從上往下由無到有，對話是糊進去的，不是在一條線上被切斷 */}
@@ -1839,16 +1844,31 @@ export default function V13HomePage() {
             }
             const dx = e.touches[0].clientX - chipTouchX.current;
             setDragging(true);
-            // 越拉越沉：乘 0.55 再設上限，拉不到底就知道到頭了
-            setPull(dx <= 0 ? 0 : Math.min(PULL_MAX_PX, dx * 0.55));
+            // 越拉越沉：乘 0.7 再設上限，拉不動就知道到頭了
+            const next = dx <= 0 ? 0 : Math.min(PULL_MAX_PX, dx * 0.7);
+            setPull(next);
+            // 拉到可以放手的那一刻震一下：手指還蓋著圓鈕，看不到的時候
+            // 用手感告訴他「放開就換」，退回去再拉才會再震一次
+            if (next >= CHIP_PULL_PX && !buzzed.current) {
+              buzzed.current = true;
+              // iOS Safari 沒有這個 API，Android Chrome 才震得了。
+              // 沒有就當沒這回事，不要讓它把手勢整個弄壞
+              try {
+                navigator.vibrate?.(12);
+              } catch {}
+            } else if (next < CHIP_PULL_PX) {
+              buzzed.current = false;
+            }
           }}
           onTouchEnd={() => {
             chipTouchX.current = null;
+            buzzed.current = false;
             if (pull >= CHIP_PULL_PX) rollSuggestions();
             setDragging(false);
           }}
           onTouchCancel={() => {
             chipTouchX.current = null;
+            buzzed.current = false;
             setDragging(false);
           }}
           className="no-scrollbar relative -mx-4 flex items-center gap-2 overflow-x-auto px-4"
@@ -1860,13 +1880,25 @@ export default function V13HomePage() {
             aria-label="換一批"
             className="flex h-10 shrink-0 items-center justify-center rounded-full border"
             style={{
-              borderColor: glowDark ? "rgba(255,255,255,0.45)" : "#c9cfd6",
-              // 拉多長就長多長，拉過頭虛線收成實線：放開會換一批的意思
+              // 拉多長就長多長。拉到可以放手的時候整顆換個樣子：虛線收成實線、
+              // 線變深、底填起來。只換線型的話 1px 的差別在手機上看不出來
               width: 40 + pull,
-              borderStyle: pull >= CHIP_PULL_PX ? "solid" : "dashed",
+              borderStyle: armed ? "solid" : "dashed",
+              borderColor: armed
+                ? glowDark
+                  ? "#ffffff"
+                  : "#1e2939"
+                : glowDark
+                  ? "rgba(255,255,255,0.45)"
+                  : "#c9cfd6",
+              background: armed
+                ? glowDark
+                  ? "rgba(255,255,255,0.18)"
+                  : "#e5e7eb"
+                : "transparent",
               transition: dragging
-                ? "none"
-                : `width ${CHIP_SLIDE_MS}ms ${EASING}`,
+                ? "border-color 120ms ease, background-color 120ms ease"
+                : `width ${CHIP_SLIDE_MS}ms ${EASING}, border-color 120ms ease, background-color 120ms ease`,
             }}
           >
             <img
@@ -1874,7 +1906,11 @@ export default function V13HomePage() {
               alt=""
               className="size-4"
               style={{
-                filter: glowDark ? "brightness(0) invert(1)" : undefined,
+                filter: glowDark
+                  ? "brightness(0) invert(1)"
+                  : armed
+                    ? "brightness(0.35)"
+                    : undefined,
                 transform: `rotate(${spin}deg)`,
                 transition: `transform ${ROLL_OUT_MS + ROLL_IN_MS}ms ${EASING}`,
               }}
