@@ -71,8 +71,14 @@ import {
 // 靠同一個 phase 驅動所有標籤的 style，用 transition 縮寫裡的 delay
 // 做出「依序」的效果
 type SuggestionPhase = "idle" | "exiting" | "entering-start" | "entering";
-const ITEM_STAGGER_MS = 60;
-const ITEM_DURATION_MS = 200;
+// 換一批：整排標籤一起淡出再一起淡入，不一顆一顆錯開。
+// 照 Grok 的做法，出去比進來快，所以空一下再補上，像換了一批新的東西
+type Box = { left: number; top: number; width: number; height: number };
+const FLY_MS = 420;
+// 少了一顆之後，剩下的往前補位用滑的，不是瞬間跳過去
+const CHIP_SLIDE_MS = 300;
+const ROLL_OUT_MS = 180;
+const ROLL_IN_MS = 260;
 const MODE_TRANSITION_MS = 300;
 const FLY_TO_CART_MS = 650;
 
@@ -318,13 +324,11 @@ export default function V13HomePage() {
       returningUser = true;
       setReturning(true);
       setSuggestions(RETURNING_SUGGESTIONS);
-      setChipsOpen(false);
     }
     const r = q.get("reminder");
     if (r === "pay" || r === "kyc" || r === "referral") {
       reminderKey = r;
       setReminder(r);
-      setChipsOpen(false);
     }
     if (q.has("signup")) {
       setSignup(true);
@@ -405,27 +409,26 @@ export default function V13HomePage() {
   const [typing, setTyping] = useState(false);
   const [thinkingText, setThinkingText] = useState(false);
   const [input, setInput] = useState("");
-  // 首頁預設展開建議，進到對話後收成一行，點標題可以再打開。
-  // 大標下方有 CTA 的時候（目前是既有用戶的「看看新的 AIFIAN」），建議預設收合，
-  // 畫面上只留一個主要動作，不跟 CTA 搶注意力
-  const [chipsOpen, setChipsOpen] = useState(
-    !chat.open && !returningUser && !reminderKey,
-  );
   const [suggestions, setSuggestions] = useState(() =>
     returningUser ? RETURNING_SUGGESTIONS : SUGGESTION_POOL.slice(0, 3),
   );
   const [itemPhase, setItemPhase] = useState<SuggestionPhase>("idle");
+  // 換一批的圖示轉了幾度，只增不減
+  const [spin, setSpin] = useState(0);
+  // 隊尾剛補進來的那一顆：只有它要淡入，其他幾顆是滑過去的
+  const [freshKey, setFreshKey] = useState<string | null>(null);
+  // 被點的那顆標籤飛上去變成對話裡的訊息：from 是它原本的位置，
+  // to 量到訊息氣泡真正的位置才填，填了才開始動
+  const [flying, setFlying] = useState<null | {
+    text: string;
+    from: Box;
+    to: Box | null;
+  }>(null);
   const [historyLoaded, setHistoryLoaded] = useState(chat.historyLoaded);
   const [showHistoryBtn, setShowHistoryBtn] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const lastScrollTop = useRef(0);
   const touchStartY = useRef<number | null>(null);
-  const bottomPullStartY = useRef<number | null>(null);
-  const bottomWheelPull = useRef(0);
-  const wheelIdleTimer = useRef<number | null>(null);
-  // 0 到 1：已經多拉了臨界點的幾成，驅動拉動中的回饋動畫
-  const [pull, setPull] = useState(0);
-  const atBottomSince = useRef<number | null>(null);
   const distanceFromBottom = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -494,9 +497,6 @@ export default function V13HomePage() {
   // 從「>」慢慢轉向「v」，轉滿就是到了臨界點。
   // 手機要放開手指時已經過臨界點才打開，沒過就彈回去；桌機滾輪一過臨界點就打開，
   // 停下來沒過的話 250ms 後彈回去
-  const BOTTOM_PULL_TOUCH_PX = 140;
-  const BOTTOM_PULL_WHEEL_PX = 420;
-  const PULL_LIFT_PX = 28;
   const isAtBottom = () => {
     const el = scrollRef.current;
     return !!el && el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
@@ -506,7 +506,23 @@ export default function V13HomePage() {
   // 底部要補一段空白，不然回答很短時提問根本捲不到頂端
   const innerRef = useRef<HTMLDivElement>(null);
   const spacerRef = useRef<HTMLDivElement>(null);
+  // 輸入區改成疊在對話上面（底是透明的、對話從底下透出來並被模糊），
+  // 所以對話區要自己讓出一塊等高的底部留白，不然最後一則會被蓋住。
+  // 高度量出來而不是寫死：「你可能想知道」展開收合、提醒列出現，高度都會變
+  const composerRef = useRef<HTMLDivElement>(null);
+  // 建議標籤那一列：往前滑超過起點就換一批
+  const chipRowRef = useRef<HTMLDivElement>(null);
+  const chipPulled = useRef(false);
+  const chipTouchX = useRef<number | null>(null);
+  const CHIP_PULL_PX = 48;
+  const [composerH, setComposerH] = useState(0);
+  const composerHRef = useRef(0);
   const anchorMsgId = useRef<number | null>(null);
+  // 最後一則送出去的訊息，標籤飛上去時要飛到它身上
+  const lastSentId = useRef<number | null>(null);
+  // 每顆標籤的 DOM，跟它們換手之前的位置：算得出各自要往前走多少
+  const chipEls = useRef(new Map<string, HTMLElement>());
+  const chipPrevX = useRef(new Map<string, number>());
   const pendingAnchor = useRef(false);
   // 錨好之後一直握著，直到使用者自己動手捲。握著的時候不自動追底，
   // 回覆一段一段補上來也不會把提問擠出畫面
@@ -538,9 +554,24 @@ export default function V13HomePage() {
       inner.getBoundingClientRect().bottom - anchor.getBoundingClientRect().top;
     spacer.style.height = `${Math.max(
       0,
-      el.clientHeight - afterH - ANCHOR_BOTTOM_GAP,
+      el.clientHeight - composerHRef.current - afterH - ANCHOR_BOTTOM_GAP,
     )}px`;
   };
+
+  // 輸入區高度一變就重算對話區的底部留白跟「跳到最新」的位置
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    const sync = () => {
+      const h = el.getBoundingClientRect().height;
+      composerHRef.current = h;
+      setComposerH(h);
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const jumpToLatest = () => {
     const el = scrollRef.current;
@@ -549,48 +580,6 @@ export default function V13HomePage() {
     stickToBottom.current = true;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
-  const openChipsFromPull = () => {
-    bottomPullStartY.current = null;
-    bottomWheelPull.current = 0;
-    setPull(0);
-    if (!chipsOpen) setChipsOpen(true);
-  };
-  const releasePull = () => {
-    bottomPullStartY.current = null;
-    bottomWheelPull.current = 0;
-    setPull(0);
-  };
-
-  // 「你可能想知道」展開後，對話區會被往上擠矮一截，最後一則訊息會被
-  // 底下長出來的標籤蓋住，順手捲回最底
-  useEffect(() => {
-    if (!chatOpen || !chipsOpen) return;
-    const t = window.setTimeout(() => {
-      scrollRef.current?.scrollTo({
-        top: scrollRef.current.scrollHeight,
-        behavior: "smooth",
-      });
-    }, MODE_TRANSITION_MS);
-    return () => window.clearTimeout(t);
-  }, [chipsOpen, chatOpen]);
-
-  // 「你可能想知道」打開時，往上滑（回頭看對話）超過一小段就自動收起來，
-  // 把空間還給對話。累積往上滑的距離，往下滑就歸零，避免手指輕微抖動就收掉
-  const CHIPS_CLOSE_SCROLL_UP_PX = 40;
-  const scrollUpAccum = useRef(0);
-  const trackScrollUp = (up: number) => {
-    if (!chatOpen || !chipsOpen) return;
-    if (up <= 0) {
-      scrollUpAccum.current = 0;
-      return;
-    }
-    scrollUpAccum.current += up;
-    if (scrollUpAccum.current > CHIPS_CLOSE_SCROLL_UP_PX) {
-      scrollUpAccum.current = 0;
-      setChipsOpen(false);
-    }
-  };
-
   const handleChatScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -598,17 +587,9 @@ export default function V13HomePage() {
     const atBottom = isAtBottom();
     stickToBottom.current = atBottom && !anchorHold.current;
     setShowJump(!atBottom);
-    if (isAtBottom()) {
-      if (atBottomSince.current == null)
-        atBottomSince.current = performance.now();
-    } else {
-      atBottomSince.current = null;
-      bottomWheelPull.current = 0;
-    }
     const delta = el.scrollTop - lastScrollTop.current;
     lastScrollTop.current = el.scrollTop;
     if (Math.abs(delta) > 4) revealHistoryBtn(delta < 0);
-    trackScrollUp(-delta);
   };
 
   const loadHistory = () => {
@@ -771,13 +752,11 @@ export default function V13HomePage() {
   const openChat = () => {
     if (chatOpen) return;
     setChatOpen(true);
-    setChipsOpen(false);
   };
 
   const closeChat = () => {
     inputRef.current?.blur();
     setChatOpen(false);
-    setChipsOpen(true);
   };
 
   // 首頁下拉載入上次對話：拉的過程膠囊從一顆圓長成膠囊，文字跟著露出來，
@@ -950,6 +929,7 @@ export default function V13HomePage() {
     const sentId = genId();
     // 這則提問等一下要錨到畫面頂端
     anchorMsgId.current = sentId;
+    lastSentId.current = sentId;
     pendingAnchor.current = true;
     anchorHold.current = true;
     setMessages((m) => [...m, { id: sentId, role: "user", text }]);
@@ -1183,22 +1163,127 @@ export default function V13HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 點標籤：這一顆飛上去變成對話裡的那則訊息，這一排少一顆就在隊尾補一顆。
+  // 不是單純消失再長出來，是看得到它「去了哪裡」，點下去跟畫面上發生的事對得起來
+  const sendFromChip = (s: (typeof SUGGESTION_POOL)[number], el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setFlying({
+      text: s.label,
+      from: { left: r.left, top: r.top, width: r.width, height: r.height },
+      to: null,
+    });
+    // 換手之前先記下每一顆現在站在哪，等一下才算得出要往前走多少
+    chipPrevX.current = new Map();
+    chipEls.current.forEach((el, k) => {
+      if (el.isConnected)
+        chipPrevX.current.set(k, el.getBoundingClientRect().left);
+    });
+    setSuggestions((cur) => {
+      const rest = cur.filter((x) => x.key !== s.key);
+      const fresh = shuffle(SUGGESTION_POOL).find(
+        (x) => !cur.some((c) => c.key === x.key),
+      );
+      if (!fresh) return rest;
+      setFreshKey(fresh.key);
+      return [...rest, fresh];
+    });
+    handleSend(s.prompt);
+  };
+
+  // 淡入完就把記號拿掉：帶著動畫的那顆下一輪會滑不動，
+  // 因為動畫的 transform 蓋得過 inline style
+  useEffect(() => {
+    if (!freshKey) return;
+    const t = window.setTimeout(() => setFreshKey(null), ROLL_IN_MS + 40);
+    return () => window.clearTimeout(t);
+  }, [freshKey]);
+
+  // 補位：先把每顆釘回它原本的位置，再放手讓它滑到新的位置。
+  // 少一顆就整排往前靠，看得出來是「前面那顆走了」，不是整排重畫
+  useLayoutEffect(() => {
+    const prev = chipPrevX.current;
+    if (prev.size === 0) return;
+    chipPrevX.current = new Map();
+    chipEls.current.forEach((el, k) => {
+      const was = prev.get(k);
+      if (was == null || !el.isConnected) return;
+      const dx = was - el.getBoundingClientRect().left;
+      if (Math.abs(dx) < 1) return;
+      el.style.transition = "none";
+      el.style.transform = `translateX(${dx}px)`;
+      requestAnimationFrame(() => {
+        el.style.transition = `transform ${CHIP_SLIDE_MS}ms ${EASING}`;
+        el.style.transform = "translateX(0)";
+      });
+    });
+  }, [suggestions]);
+
+  // 訊息氣泡畫出來之後才量得到它在哪，量到了才讓標籤飛過去。
+  // 量不到就表示這次沒送出（例如還沒同意），直接收掉不要留一顆卡在畫面上
+  useEffect(() => {
+    if (!flying || flying.to) return;
+    let done = false;
+    const measure = () => {
+      if (done) return;
+      const id = lastSentId.current;
+      const el = id
+        ? document.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
+        : null;
+      if (!el) return;
+      done = true;
+      const r = el.getBoundingClientRect();
+      // 飛行途中先把真的氣泡藏起來，到站再換回來，不然會看到兩個
+      el.style.opacity = "0";
+      setFlying((f) =>
+        f
+          ? {
+              ...f,
+              to: { left: r.left, top: r.top, width: r.width, height: r.height },
+            }
+          : f,
+      );
+      window.setTimeout(() => {
+        el.style.opacity = "";
+        setFlying(null);
+      }, FLY_MS);
+    };
+    // 氣泡不一定下一幀就在：從首頁點的話要等對話那層先長出來。
+    // 所以每一幀都看一次，看到了才飛，一直看不到就當這次沒送出
+    let raf = 0;
+    const started = performance.now();
+    const look = () => {
+      if (done) return;
+      measure();
+      if (done) return;
+      if (performance.now() - started > 600) {
+        setFlying(null);
+        return;
+      }
+      raf = requestAnimationFrame(look);
+    };
+    raf = requestAnimationFrame(look);
+    return () => {
+      done = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [flying]);
+
   const rollSuggestions = () => {
     if (itemPhase !== "idle") return;
-    const exitTotalMs =
-      ITEM_DURATION_MS + (suggestions.length - 1) * ITEM_STAGGER_MS;
-
-    setChipsOpen(true);
+    // 轉一圈：每按一次就再加 360 度，不歸零，所以連按不會卡頓
+    setSpin((v) => v + 360);
     setItemPhase("exiting");
     const t1 = window.setTimeout(() => {
       setSuggestions(shuffle(SUGGESTION_POOL).slice(0, 3));
+      // 換一批之後回到最左邊，不然新的第一顆可能生在畫面外
+      chipRowRef.current?.scrollTo({ left: 0 });
       setItemPhase("entering-start");
       requestAnimationFrame(() => {
         requestAnimationFrame(() => setItemPhase("entering"));
       });
-      const t2 = window.setTimeout(() => setItemPhase("idle"), exitTotalMs);
+      const t2 = window.setTimeout(() => setItemPhase("idle"), ROLL_IN_MS);
       timersRef.current.push(t2);
-    }, exitTotalMs);
+    }, ROLL_OUT_MS);
     timersRef.current.push(t1);
   };
 
@@ -1536,77 +1621,20 @@ export default function V13HomePage() {
           onWheel={(e) => {
             if (Math.abs(e.deltaY) > 2) releaseAnchor();
             if (Math.abs(e.deltaY) > 2) revealHistoryBtn(e.deltaY < 0);
-            // 內容短到捲不動時不會有 scroll 事件，滾輪往上也要算
-            const el0 = scrollRef.current;
-            if (el0 && el0.scrollHeight <= el0.clientHeight + 2)
-              trackScrollUp(-e.deltaY);
-            // 滾輪（尤其觸控板）捲到底之後還會有一段慣性，那段不能算「多推」：
-            // 要在底部停穩 300ms 之後的滾動才累積；內容短到捲不動時直接算停穩
-            const el = scrollRef.current;
-            const scrollable = !!el && el.scrollHeight > el.clientHeight + 2;
-            const settled =
-              !scrollable ||
-              (atBottomSince.current != null &&
-                performance.now() - atBottomSince.current > 300);
-            if (chipsOpen) return;
-            if (e.deltaY > 0 && isAtBottom() && settled) {
-              bottomWheelPull.current += e.deltaY;
-              const progress = bottomWheelPull.current / BOTTOM_PULL_WHEEL_PX;
-              if (progress >= 1) {
-                openChipsFromPull();
-                return;
-              }
-              setPull(progress);
-              if (wheelIdleTimer.current)
-                window.clearTimeout(wheelIdleTimer.current);
-              wheelIdleTimer.current = window.setTimeout(releasePull, 250);
-            } else if (e.deltaY < 0) {
-              releasePull();
-            }
           }}
           onTouchStart={(e) => {
             touchStartY.current = e.touches[0].clientY;
-            bottomPullStartY.current = null;
           }}
           onTouchMove={(e) => {
             if (touchStartY.current == null) return;
-            const y = e.touches[0].clientY;
-            const dy = y - touchStartY.current;
+            const dy = e.touches[0].clientY - touchStartY.current;
             if (Math.abs(dy) > 12) releaseAnchor();
             if (Math.abs(dy) > 12) revealHistoryBtn(dy > 0);
-            // 同上：捲不動時看手指往下拖（＝往上滑）的距離
-            const el1 = scrollRef.current;
-            if (
-              el1 &&
-              el1.scrollHeight <= el1.clientHeight + 2 &&
-              dy > CHIPS_CLOSE_SCROLL_UP_PX
-            )
-              setChipsOpen(false);
-            if (chipsOpen) return;
-            if (!isAtBottom()) {
-              if (bottomPullStartY.current != null) releasePull();
-              return;
-            }
-            if (bottomPullStartY.current == null) bottomPullStartY.current = y;
-            const d = bottomPullStartY.current - y;
-            setPull(Math.max(0, Math.min(d / BOTTOM_PULL_TOUCH_PX, 1)));
           }}
-          onTouchEnd={() => {
-            if (pull >= 1) openChipsFromPull();
-            else releasePull();
-          }}
-          onTouchCancel={releasePull}
-          className="no-scrollbar h-full overflow-y-auto overscroll-contain px-4 pb-10 pt-4 [mask-image:linear-gradient(to_bottom,transparent,black_16px)]"
+          className="no-scrollbar h-full overflow-y-auto overscroll-contain px-4 pt-4 [mask-image:linear-gradient(to_bottom,transparent,black_16px)]"
+          style={{ paddingBottom: composerH }}
         >
-          <div
-            ref={innerRef}
-            className="flex flex-col gap-6"
-            style={{
-              // 越拉越緊：位移用 ease-out 曲線，不是跟手指 1:1
-              transform: `translateY(${-PULL_LIFT_PX * (1 - Math.pow(1 - pull, 2))}px)`,
-              transition: pull === 0 ? `transform 250ms ${EASING}` : "none",
-            }}
-          >
+          <div ref={innerRef} className="flex flex-col gap-6">
             {historyLoaded && (
               <>
                 <DateDivider label={PREVIOUS_CHAT_DATE} />
@@ -1671,8 +1699,9 @@ export default function V13HomePage() {
           onClick={jumpToLatest}
           aria-label="跳到最新"
           tabIndex={showJump ? 0 : -1}
-          className="absolute bottom-3 left-1/2 z-10 flex size-9 items-center justify-center rounded-full bg-white shadow-[0px_2px_12px_0px_rgba(0,0,0,0.12)]"
+          className="absolute left-1/2 z-10 flex size-9 items-center justify-center rounded-full bg-white shadow-[0px_2px_12px_0px_rgba(0,0,0,0.12)]"
           style={{
+            bottom: composerH + 12,
             opacity: showJump ? 1 : 0,
             pointerEvents: showJump ? "auto" : "none",
             transform: showJump ? "translate(-50%, 0)" : "translate(-50%, 8px)",
@@ -1683,120 +1712,37 @@ export default function V13HomePage() {
         </button>
       </div>
 
-      {/* 底部留白要讓過 tabbar：55px 膠囊＋底部安全區（真手機 env()+12px、
-          桌機預覽 34px），再加 Figma 上 8px 的間距 */}
-      <div className="relative flex shrink-0 flex-col gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+75px)] sm:pb-[97px]">
-        <div className="flex flex-col py-2">
-          <div className="flex h-5 items-center justify-between">
-            <button
-              onClick={() => setChipsOpen((v) => !v)}
-              aria-expanded={chipsOpen}
-              className="flex items-center gap-1"
-            >
-              {/* 照 Figma 1083:25414：Medium 14/18 */}
-              <span
-                className="text-[14px] font-medium leading-[18px] transition-colors duration-300"
-                style={{ color: glowDark ? "#ffffff" : "#1e2939" }}
-              >
-                你可能想知道
-              </span>
-              <img
-                src="/figma/v15-nav-arrow-down.svg"
-                alt=""
-                className="size-4"
-                style={{
-                  filter: glowDark ? "brightness(0) invert(1)" : undefined,
-                  transform: chipsOpen
-                    ? "rotate(0deg)"
-                    : `rotate(${-90 + 90 * pull}deg)`,
-                  transition:
-                    pull > 0 && !chipsOpen
-                      ? "none"
-                      : `transform ${MODE_TRANSITION_MS}ms ease`,
-                }}
-              />
-            </button>
-            <button
-              onClick={rollSuggestions}
-              aria-label="換一批"
-              tabIndex={chipsOpen ? 0 : -1}
-              style={{
-                opacity: chipsOpen ? 1 : 0,
-                pointerEvents: chipsOpen ? "auto" : "none",
-                transition: `opacity ${MODE_TRANSITION_MS}ms ease`,
-              }}
-            >
-              <img
-                src="/figma/v15-refresh.svg"
-                alt=""
-                className="size-4"
-                style={{
-                  filter: glowDark ? "brightness(0) invert(1)" : undefined,
-                }}
-              />
-            </button>
-          </div>
-          {/* 收合／展開用 grid-template-rows 在 0fr 跟 1fr 之間過渡：高度不用
-              寫死，標籤換一批之後內容高度變了也一樣能順順地收起來、打開。
-              同時淡入淡出、稍微往下位移，收起來時像是縮回標題底下 */}
-          <div
-            className="grid"
-            style={{
-              gridTemplateRows: chipsOpen ? "1fr" : "0fr",
-              opacity: chipsOpen ? 1 : 0,
-              transition: `grid-template-rows ${MODE_TRANSITION_MS}ms ${EASING}, opacity ${MODE_TRANSITION_MS}ms ease`,
-            }}
-            aria-hidden={!chipsOpen}
-          >
-            <div className="min-h-0 overflow-hidden">
-              <div
-                className="flex flex-col items-start gap-2 pt-4"
-                style={{
-                  transform: chipsOpen ? "translateY(0)" : "translateY(8px)",
-                  transition: `transform ${MODE_TRANSITION_MS}ms ${EASING}`,
-                }}
-              >
-                {suggestions.map((s, i) => {
-                  const visible =
-                    itemPhase === "idle" || itemPhase === "entering";
-                  const animating =
-                    itemPhase === "exiting" || itemPhase === "entering";
-                  return (
-                    <button
-                      key={s.key}
-                      onClick={() => {
-                        setChipsOpen(false);
-                        handleSend(s.prompt);
-                      }}
-                      style={{
-                        opacity: visible ? 1 : 0,
-                        transform: visible
-                          ? "translateY(0)"
-                          : "translateY(6px)",
-                        transition: animating
-                          ? `opacity ${ITEM_DURATION_MS}ms ease ${i * ITEM_STAGGER_MS}ms, transform ${ITEM_DURATION_MS}ms ease ${i * ITEM_STAGGER_MS}ms`
-                          : "none",
-                      }}
-                      tabIndex={chipsOpen ? 0 : -1}
-                      className={glowDark ? CHIP_CLASS_DARK : CHIP_CLASS}
-                    >
-                      {s.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* 輸入區疊在對話上面，底是透明的，對話從底下透出來再被模糊掉。
+          這樣做的好處是「還有東西在下面」這件事看得見：對話不是在輸入框
+          那條線被切斷，而是糊進去，捲動的時候底下有東西在動。
+          不給實心底色，只給模糊加一層很淡的白紗，白紗是為了讓標籤跟標題
+          在深色訊息氣泡上也讀得出來。
 
-        {/* 不能打字的時候，說明為什麼。緊貼在輸入列上方，講的就是正下方那一列
+          底部留白要讓過 tabbar：55px 膠囊＋底部安全區（真手機 env()+12px、
+          桌機預覽 34px），再加 Figma 上 8px 的間距 */}
+      <div
+        ref={composerRef}
+        className="absolute inset-x-0 bottom-0 z-20 flex flex-col gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+75px)] sm:pb-[97px]"
+      >
+        {/* 只負責模糊，不鋪白：白是卡片的事。
+            用遮罩從上往下由無到有，對話是糊進去的，不是在一條線上被切斷 */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 backdrop-blur-[18px]"
+          style={{
+            WebkitMaskImage:
+              "linear-gradient(to bottom, transparent 0, #000 56px)",
+            maskImage: "linear-gradient(to bottom, transparent 0, #000 56px)",
+          }}
+        />
+        {/* 不能打字的時候，說明為什麼。放在輸入區塊上方，講的就是底下那一塊
             為什麼按不動，所以一定要帶一顆回到同意的按鈕。
             樣式照 AFFOGATO 的 alert 元件（4039:1062，Mode=Light, cta=button）：
             灰底圓角 16、左邊 20 的 info 圖示、標題 12/16 Semibold 疊內文 14/18、
             右邊 bullet_button 36 高圓角 12 */}
         {consentNotice && (
           <div
-            className="flex items-center gap-2 rounded-2xl bg-[#f3f4f6] px-4 py-3"
+            className="relative flex items-center gap-2 rounded-2xl bg-[#f3f4f6] px-4 py-3"
             style={{ animation: "fadeIn 200ms ease" }}
           >
             <img src="/figma/v15-info.svg" alt="" className="size-5 shrink-0" />
@@ -1817,6 +1763,110 @@ export default function V13HomePage() {
             </button>
           </div>
         )}
+        {/* 只有一排：標題拿掉了，標籤自己就說明了自己是什麼，
+            多一行字只是把卡片墊高。「換一批」變成排頭的圓鈕，
+            往前滑超過起點也會換一批，照 Grok 的做法 */}
+        <div
+          ref={chipRowRef}
+          onScroll={() => {
+            const el = chipRowRef.current;
+            if (!el) return;
+            // iOS 跟 macOS 觸控板滑過起點時 scrollLeft 會變負的，
+            // 拉過 48 就換一批，手指還沒放開就先換，像下拉重整那樣
+            if (el.scrollLeft <= -CHIP_PULL_PX) {
+              if (!chipPulled.current) {
+                chipPulled.current = true;
+                rollSuggestions();
+              }
+            } else if (el.scrollLeft > -4) {
+              chipPulled.current = false;
+            }
+          }}
+          // 不是每個瀏覽器滑過起點都會讓 scrollLeft 變負的，所以手指這條
+          // 路自己算：已經在最左邊還繼續往右拉，拉過 48 就換一批
+          onTouchStart={(e) => {
+            chipTouchX.current = e.touches[0].clientX;
+          }}
+          onTouchMove={(e) => {
+            const el = chipRowRef.current;
+            if (!el || chipTouchX.current == null) return;
+            if (el.scrollLeft > 0) {
+              chipTouchX.current = e.touches[0].clientX;
+              return;
+            }
+            if (e.touches[0].clientX - chipTouchX.current >= CHIP_PULL_PX) {
+              chipTouchX.current = null;
+              rollSuggestions();
+            }
+          }}
+          onTouchEnd={() => {
+            chipTouchX.current = null;
+          }}
+          className="no-scrollbar relative -mx-4 flex items-center gap-2 overflow-x-auto px-4"
+        >
+          {/* 排頭的換一批：虛線圓圈，跟實線的標籤分得開，一看就知道
+              它不是其中一句話 */}
+          <button
+            onClick={rollSuggestions}
+            aria-label="換一批"
+            className="flex size-10 shrink-0 items-center justify-center rounded-full border border-dashed"
+            style={{ borderColor: glowDark ? "rgba(255,255,255,0.45)" : "#c9cfd6" }}
+          >
+            <img
+              src="/figma/v15-refresh.svg"
+              alt=""
+              className="size-4"
+              style={{
+                filter: glowDark ? "brightness(0) invert(1)" : undefined,
+                transform: `rotate(${spin}deg)`,
+                transition: `transform ${ROLL_OUT_MS + ROLL_IN_MS}ms ${EASING}`,
+              }}
+            />
+          </button>
+          {/* 整排當成一個東西一起換：淡出時稍微縮一點，淡入時從縮的放回來。
+              一顆一顆錯開會讓人以為它們是各自獨立換的，但換的是一整批 */}
+          <div
+            className="flex items-center gap-2"
+            style={{
+              opacity:
+                itemPhase === "idle" || itemPhase === "entering" ? 1 : 0,
+              transform:
+                itemPhase === "idle" || itemPhase === "entering"
+                  ? "scale(1)"
+                  : "scale(0.94)",
+              transformOrigin: "left center",
+              transition:
+                itemPhase === "exiting"
+                  ? `opacity ${ROLL_OUT_MS}ms ease, transform ${ROLL_OUT_MS}ms ${EASING}`
+                  : itemPhase === "entering"
+                    ? `opacity ${ROLL_IN_MS}ms ease, transform ${ROLL_IN_MS}ms ${EASING}`
+                    : "none",
+            }}
+          >
+            {suggestions.map((s) => (
+              <button
+                key={s.key}
+                ref={(el) => {
+                  if (el) chipEls.current.set(s.key, el);
+                  else chipEls.current.delete(s.key);
+                }}
+                onClick={(e) => sendFromChip(s, e.currentTarget)}
+                // 只有剛補進來的那顆淡入；其他幾顆是滑過去的，
+                // 補間動畫會蓋掉 transform，兩個不能同時掛在一顆上
+                style={
+                  s.key === freshKey
+                    ? { animation: `chipIn ${ROLL_IN_MS}ms ${EASING} both` }
+                    : undefined
+                }
+                className={`shrink-0 whitespace-nowrap ${glowDark ? CHIP_CLASS_DARK : CHIP_CLASS}`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* 輸入框自己一塊：圓角膠囊、自己的底色跟陰影。
+            標籤那一排沒有底色，直接浮在模糊上，兩塊靠間距分開 */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -1827,7 +1877,7 @@ export default function V13HomePage() {
           onClick={() => {
             if (consentBlocked) askConsent(null);
           }}
-          className="flex h-[52px] items-center gap-2 rounded-[999px] bg-white/90 px-3 py-2 shadow-[0px_4px_36px_0px_rgba(0,0,0,0.12)]"
+          className="relative flex h-[52px] items-center gap-2 rounded-[999px] bg-white/85 px-3 py-2 shadow-[0px_4px_28px_0px_rgba(0,0,0,0.12)]"
         >
           <img src="/figma/plus.svg" alt="" className="size-6 shrink-0" />
           <input
@@ -1853,6 +1903,32 @@ export default function V13HomePage() {
           </button>
         </form>
       </div>
+
+      {/* 飛上去的那顆標籤：從它原本的位置飛到訊息氣泡的位置，
+          一路從淺灰小膠囊變成深色的氣泡。到站就收掉，換真的氣泡露出來 */}
+      {flying && (
+        <div
+          aria-hidden
+          className="pointer-events-none fixed z-50 flex items-center overflow-hidden whitespace-nowrap"
+          style={{
+            left: (flying.to ?? flying.from).left,
+            top: (flying.to ?? flying.from).top,
+            width: (flying.to ?? flying.from).width,
+            height: (flying.to ?? flying.from).height,
+            padding: flying.to ? "0 18px" : "0 16px",
+            borderRadius: flying.to ? 18 : 999,
+            background: flying.to ? "#1e2939" : "#f1f2f4",
+            color: flying.to ? "#ffffff" : "#374151",
+            fontSize: 15,
+            opacity: flying.to ? 1 : 1,
+            transition: flying.to
+              ? `left ${FLY_MS}ms ${EASING}, top ${FLY_MS}ms ${EASING}, width ${FLY_MS}ms ${EASING}, height ${FLY_MS}ms ${EASING}, padding ${FLY_MS}ms ${EASING}, border-radius ${FLY_MS}ms ${EASING}, background-color ${FLY_MS}ms ease, color ${Math.round(FLY_MS / 2)}ms ease, font-size ${FLY_MS}ms ${EASING}`
+              : "none",
+          }}
+        >
+          {flying.text}
+        </div>
+      )}
 
       {cartOpen && (
         <Cart
@@ -1949,11 +2025,13 @@ export default function V13HomePage() {
 }
 
 // 字級照 Figma 1083:25414 的 suggestion-chip：14/18
+// 照 Grok：淺灰實底、沒有外框。外框會讓一整排看起來像很多個框線互相干擾，
+// 實底比較安靜，而且底下是模糊的對話，實底才讀得清楚
 const CHIP_CLASS =
-  "max-w-full rounded-[999px] border border-[#d1d6db] bg-white px-[14px] py-2 text-left text-[14px] leading-[18px] text-[#4a5461]";
+  "max-w-full rounded-[999px] bg-[#f1f2f4] px-4 py-[10px] text-left text-[15px] leading-[20px] text-[#374151]";
 // 光暈版首頁（深靛藍到紫的底）：半透明白的玻璃膠囊、白字
 const CHIP_CLASS_DARK =
-  "max-w-full rounded-[999px] border border-white/30 bg-white/10 px-[14px] py-2 text-left text-[14px] leading-[18px] text-white backdrop-blur-[2px]";
+  "max-w-full rounded-[999px] border border-white/30 bg-white/10 px-4 py-[10px] text-left text-[15px] leading-[20px] text-white backdrop-blur-[2px]";
 
 // 改版公告卡：照既有元件 AFFOGATO modal（Mode=Light）做，不另外設計新元件。
 // 上方 modol_image 328×226、右上關閉鈕；內容區上下 24、左右 16，

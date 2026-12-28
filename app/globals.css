@@ -1705,3 +1705,16 @@ body {
 .digit-roll {
   animation: digitRoll 700ms linear infinite;
 }
+
+/* 建議標籤補進來的時候：從小一點、淡的，長回原樣。
+   飛走一顆就在隊尾補一顆，補的那顆直接出現會像瞬間長出來 */
+@keyframes chipIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
