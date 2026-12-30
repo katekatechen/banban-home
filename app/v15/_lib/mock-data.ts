@@ -2,10 +2,30 @@
 // 兌換（線上藏酒／3C 商品）、我的收藏。刻意不跟其他版本共用，
 // 每個 prototype 版本保持獨立，之後任一版本改動都不會互相牽動
 
-export const REWARD_BALANCE = 240.2;
-// 回饋紀錄頁的大數字是「整數 + 小數尾數」兩段拼起來的，所以小數另外放一個常數；
+// Demo 開關：網址帶 ?reward=10 就把餘額換成 10，用來看「回饋不夠」那種狀態
+// （結帳頁刷卡折不動那塊要「餘額 < 訂單金額 <= 30」才會出現，平常的 240 湊不出來）。
+//
+// 不在模組載入時就讀網址：伺服器那邊沒有 window，會算出 240，
+// 瀏覽器算出 10，兩邊對不起來就是 hydration 錯誤。改成掛載後才套，
+// 由 DemoReward 重新掛載整個 v15，所有畫面一起換成同一個數字
+const DEFAULT_REWARD_BALANCE = 240.2;
+export let REWARD_BALANCE = DEFAULT_REWARD_BALANCE;
+// 回饋紀錄頁的大數字是「整數 + 小數尾數」兩段拼起來的，所以小數另外放一個；
 // 其餘地方直接印 REWARD_BALANCE
-export const REWARD_BALANCE_DECIMAL = "2";
+export let REWARD_BALANCE_DECIMAL = "2";
+
+// 有換過才回 true，沒帶參數就什麼都不做，一般操作完全不受影響
+export function applyDemoReward() {
+  if (typeof window === "undefined") return false;
+  const raw = new URLSearchParams(window.location.search).get("reward");
+  if (raw === null || raw.trim() === "") return false;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n === REWARD_BALANCE) return false;
+  REWARD_BALANCE = n;
+  REWARD_BALANCE_DECIMAL = String(n).split(".")[1] ?? "0";
+  return true;
+}
+
 // v15 回饋頁上方改照 Figma 的數字：今天拿到 26.12、今日回饋率 8.64%
 export const TODAY_REWARD_AMOUNT = 26.12;
 export const TODAY_REWARD_RATE_PCT = 8.64;
@@ -255,6 +275,14 @@ export const TRENDING_PRODUCTS: ExchangeProduct[] = [
 ];
 
 export const RECOMMENDED_PRODUCTS: ExchangeProduct[] = [
+  {
+    // 小額訂單：刷卡折抵後會低於最低請款金額，用來看結帳頁那段提示
+    id: "coke-zero-single",
+    name: "可口可樂 Zero 330ml 單罐",
+    subtitle: "單罐嘗鮮",
+    price: 30,
+    image: "/products/coke-zero.jpg",
+  },
   {
     id: "taiwan-tobacco-spicy-noodles",
     name: "台酒麻辣乾拌麵 椒麻醇香 4 入裝",

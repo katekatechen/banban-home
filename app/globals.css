@@ -217,6 +217,15 @@ body {
     0 2px 6px rgba(255, 59, 59, 0.35);
   animation: earnFlow 4.8s linear infinite;
 }
+/* 列上的小標籤版：拿掉外陰影跟內緣高光，也不要流動，底色換成純品牌紅。
+   那套是給浮在畫面上的標籤用的，11px 的小標籤掛上去只會糊成一團，
+   而且漸層右端會偏到珊瑚色，這麼小的時候看起來就不是品牌紅了 */
+.earn-flow.flat {
+  box-shadow: none;
+  animation: none;
+  background-image: none;
+  background-color: #ff3b3b;
+}
 /* 同時有進場動畫時兩個一起跑（同一個 animation 屬性只能寫一次，不然會互相蓋掉） */
 .earn-flow.tag-enter {
   animation:
