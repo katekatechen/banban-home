@@ -62,10 +62,6 @@ const CARD = "rounded-[14px] bg-[#f3f5f7]";
 // 三顆長得一模一樣，不然放在同一頁上會看起來像三種不同等級的東西
 const ACTION_BTN =
   "h-12 rounded-[12px] bg-[#1d2839] px-[18px] text-[15px] font-semibold text-white";
-// 次要的那一顆：刻意差一個級距，不要跟上面那顆差一點點，
-// 看起來像同一顆按鈕沒對齊
-const ACTION_BTN_SM =
-  "h-10 rounded-[10px] bg-[#1d2839] px-4 text-[14px] font-semibold text-white";
 // 「修改」「更換」這類次要操作在現行版是青色，不是品牌紅
 const LINK = "text-[15px] font-semibold text-[#00b8db]";
 
@@ -929,15 +925,15 @@ export default function Checkout({
                   <p className="min-w-0 flex-1 text-[14px] leading-[1.6] text-[#6b7280]">
                     {`信用卡付款金額需滿 ${money(CARD_MIN)}，改用匯款就能折抵`}
                   </p>
-                  {/* 跟文案並排的小按鈕：這塊是在解釋為什麼不能折，
-                      按鈕是順手給的出路，不該自己佔一行變成主要動作。
-                      並排之後跟上面那張「用匯款付」的提示卡也是同一個版型 */}
+                  {/* 跟文案並排，大小跟「全部折抵」一樣：這顆跟那顆是同一塊的
+                      兩個狀態，折得動的時候是「全部折抵」，折不動的時候換成這顆，
+                      使用者一次只看得到一顆，大小不同只會讓同一個位置忽大忽小 */}
                   <button
                     onClick={() => {
                       if (!startFlight(blockedTagRef.current)) haptic();
                       setMethod("transfer");
                     }}
-                    className={`${ACTION_BTN_SM} relative shrink-0 active:opacity-80`}
+                    className={`${ACTION_BTN} relative shrink-0 active:opacity-80`}
                   >
                     改用匯款
                     {/* 跟「全部折抵」那顆同一個做法：提示做在解法本身上，
