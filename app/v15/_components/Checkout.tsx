@@ -121,7 +121,10 @@ export default function Checkout({
   const rootRef = useRef<HTMLDivElement>(null);
   const nudgeTagRef = useRef<HTMLSpanElement>(null);
   // 「改用匯款」那張卡上的數字：按下去也從這裡起飛，兩條路同一套動畫
-  const transferTagRef = useRef<HTMLSpanElement>(null);
+  // 起飛點是這張卡最左邊那顆回饋圖示，不是句子裡的「3% 回饋」四個字：
+  // 飛的東西是一顆紅色的膠囊，從一顆紅色的圖示長出來才接得起來，
+  // 從一串黑字長出來會像字突然變成別的東西
+  const transferTagRef = useRef<HTMLImageElement>(null);
   // 折不動那塊的按鈕角上也掛一顆，按下去從那裡起飛
   const blockedTagRef = useRef<HTMLSpanElement>(null);
   const flyRef = useRef<HTMLSpanElement>(null);
@@ -855,23 +858,21 @@ export default function Checkout({
                         "opacity 220ms ease 160ms, transform 300ms cubic-bezier(.3,0,.2,1) 160ms",
                     }}
                   >
+                    {/* 起飛點：按下去這顆圖示的位置長出紅色小圓、裡面數字開始跑，
+                        掉進底部列才展開成金額。不先把答案寫在句子裡，
+                        不然那段「正在算」就只是在重播一個他已經看到的數字 */}
                     <img
+                      ref={transferTagRef}
                       src="/figma/reward-icon-hero.svg"
                       alt=""
                       className="size-7 shrink-0"
                     />
                     <p className="min-w-0 flex-1 text-[14px] leading-[1.5] text-gray-800">
                       用匯款付，這筆賺{" "}
-                      {/* 起飛點：按下去這一串變成紅色小圓、裡面數字開始跑，
-                          掉進底部列才展開成金額。先把答案寫在這裡的話，
-                          那段「正在算」就只是在重播一個他已經看到的數字 */}
                       {/* 不給紅字：這塊已經有紅色的回饋圖示，再加紅字、
                           粉紅底，旁邊又是青色連結，一塊小東西上四種顏色太花。
                           用粗體撐住重點就夠，顏色留給真的要跳出來的地方 */}
-                      <span
-                        ref={transferTagRef}
-                        className="whitespace-nowrap font-semibold text-gray-900"
-                      >
+                      <span className="whitespace-nowrap font-semibold text-gray-900">
                         3% 回饋
                       </span>
                     </p>
