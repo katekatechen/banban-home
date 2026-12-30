@@ -19,14 +19,14 @@ import {
 } from "../_lib/chat-storage";
 import {
   daysLeft,
-  deadTickets,
   EXPIRING_DAYS,
   issuingTickets,
+  pastTickets,
   placeOrder,
+  ticketBadge,
   ticketExpiry,
   ticketState,
   usableTickets,
-  usedTickets,
   useTickets,
   type Ticket,
 } from "../_lib/orders";
@@ -45,19 +45,16 @@ import {
 // 票券是資產，會反覆打開，而且有期限壓力，要依到期日排。同一張票券在訂單裡
 // 是一筆付款明細，在這裡是一張能用的券。
 //
-// 三個分頁：未使用、已使用、已失效。沒有「全部」，打開這一頁的時候想問的幾乎
-// 都是「我現在有什麼能用」，全部會把能用的跟死掉的混在一起。
-// 分頁一分，清單裡也不需要小標題了：同一個分頁狀態類別一致，細節由每一列自己講。
+// 一進來就是還能用的那幾張，沒有分頁。打開這一頁想問的幾乎都是
+// 「我現在有什麼能用」，而分頁會讓人先做一次選擇才看得到答案，
+// 而且三個分頁裡有兩個平常根本不會點。
 //
-// 第一個分頁叫「未使用」不叫「可使用」。核銷通知不一定收得到，用戶也可能在
-// 廠商的頁面上自己點「已使用」，所以我們其實不知道這張還能不能用。
-// 「可使用」是一句我們做不到的保證，「未使用」只是在講我們這邊的紀錄狀態，
-// 而且它天生留了一個洞給用戶去填：既然是未使用，已使用就該是他能按的東西。
+// 用掉的、過期的收進右上角的「使用紀錄」：它們是查詢用的，不是每天要看的。
+// 兩種放同一份紀錄裡沒問題，因為每一列都帶著自己的狀態膠囊，
+// 「已核銷」跟「已到期」一眼分得出來，不需要再切兩個分頁。
 //
-// 「已使用」從「已失效」拆出來：核銷是這張票最成功的結局，過期是最失敗的，
-// 收在同一個抽屜裡等於告訴用戶「你用掉的券跟你浪費掉的券是同一回事」。
-
-type Tab = "usable" | "used" | "dead";
+// 列表上每一列都有狀態膠囊，跟訂單紀錄同一套：左邊講時間，右邊講狀態。
+// 快到期的那幾張因此在清單上就看得出來，不用點進去。
 
 // 票根左邊圖的寬度，缺口就咬在這個位置上
 const IMAGE_W = 96;
@@ -68,7 +65,9 @@ export default function TicketsPage() {
   const { style, exit } = usePageSlide();
   useTickets();
   const [openId, setOpenId] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("usable");
+  // 使用紀錄做成蓋在上面的一層，不是另一頁：購物車、結帳、憑證那套東西
+  // 都在這一頁裡，開一個新路由等於把它們整組複製一份
+  const [history, setHistory] = useState(false);
   // 再買一張走的是一般購物流程：細節頁、購物車、結帳，跟其他地方同一套
   const [cart, setCart] = useState<CartItem[]>([]);
   const [sheetCard, setSheetCard] = useState<RecCard | null>(null);
@@ -85,13 +84,9 @@ export default function TicketsPage() {
     window.setTimeout(() => setToast(null), 2200);
   };
 
-  // 開立中排在可使用那一組的最上面：剛買完進來，第一眼要看到的就是它
-  const list =
-    tab === "usable"
-      ? [...issuingTickets(), ...usableTickets()]
-      : tab === "used"
-        ? usedTickets()
-        : deadTickets();
+  // 開立中排在最上面：剛買完進來，第一眼要看到的就是它
+  const list = [...issuingTickets(), ...usableTickets()];
+  const past = pastTickets();
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-white" style={style}>
@@ -99,42 +94,23 @@ export default function TicketsPage() {
       <BackHeader
         title="我的票券"
         onBack={() => exit(() => router.back())}
+        right={
+          <button
+            onClick={() => setHistory(true)}
+            className="text-[15px] text-[#00b8d4]"
+          >
+            使用紀錄
+          </button>
+        }
       />
 
-      <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-10">
-        {/* 狀態切換用膠囊，跟訂單紀錄的狀態篩選同一套控制項 */}
-        <div className="flex gap-2.5 px-4 pb-2 pt-4">
-          {(
-            [
-              ["usable", "未使用"],
-              ["used", "已使用"],
-              ["dead", "已失效"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={`shrink-0 rounded-full px-4 py-2 text-[15px] font-semibold ${
-                tab === key
-                  ? "bg-[#1e2939] text-white"
-                  : "border border-[#e5e7eb] text-gray-800"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
+      <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-10 pt-4">
         {list.length === 0 ? (
           <p className="px-5 py-[60px] text-center text-[14px] text-[#a1a5ac]">
-            {tab === "usable"
-              ? "目前沒有未使用的票券"
-              : tab === "used"
-                ? "還沒有用掉的票券"
-                : "沒有失效的票券"}
+            目前沒有可以用的票券
           </p>
         ) : (
-          <div className="flex flex-col gap-3 px-4 pt-1">
+          <div className="flex flex-col gap-3 px-4">
             {list.map((t) => (
               <TicketCard
                 key={t.id}
@@ -145,6 +121,32 @@ export default function TicketsPage() {
           </div>
         )}
       </div>
+
+      {/* 使用紀錄：整片蓋上來，返回鍵收掉。用掉的跟沒用到的排在一起，
+          依「結束的那一天」倒序，誰是哪一種看膠囊 */}
+      {history && (
+        <div className="absolute inset-0 z-[80] flex flex-col bg-white">
+          <StatusBar />
+          <BackHeader title="使用紀錄" onBack={() => setHistory(false)} />
+          <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-10 pt-4">
+            {past.length === 0 ? (
+              <p className="px-5 py-[60px] text-center text-[14px] text-[#a1a5ac]">
+                還沒有用掉或失效的票券
+              </p>
+            ) : (
+              <div className="flex flex-col gap-3 px-4">
+                {past.map((t) => (
+                  <TicketCard
+                    key={t.id}
+                    ticket={t}
+                    onOpen={() => setOpenId(t.id)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {openId && (
         <TicketCertificate
@@ -231,27 +233,28 @@ function TicketCard({
   const v = getVoucher(ticket.voucherId);
   if (!v) return null;
   const state = ticketState(ticket);
-  // 開立中不是失效，不該整張變灰；但也還不能用，所以也不是一般可使用的樣子
-  const issuing = state === "issuing";
-  const dead = state !== "usable" && !issuing;
+  // 不再把結束的票刷淡。刷淡是用來說「這張已經不能用了」，
+  // 但狀態現在由右邊的膠囊講，再淡一次是同一句話講兩遍，
+  // 而且使用紀錄整頁都是結束的票，整頁灰掉只會變得難讀
   // 日期一律取這張票自己的到期日，不是商品的：同一張券買兩次，到期日可能不同。
   // 三種情況沒有日期：還在開立、無使用期限、期限只給一段文字說明
   const expiresAt = ticketExpiry(ticket);
   const left = daysLeft(expiresAt);
   const expiring = state === "usable" && left <= EXPIRING_DAYS;
 
-  // 每一列自己交代是哪一種狀態、什麼時候，分頁就不用再掛小標題
+  // 狀態交給右邊的膠囊講，這一行只留時間，不要兩邊重複同一個詞
+  const badge = ticketBadge(ticket);
   const note =
     state === "issuing"
-      ? "開立中，通常幾秒內就好"
+      ? "通常幾秒內就好"
       : state === "used"
-        ? `${ticket.usedAt} 已核銷`
+        ? ticket.usedAt
         : state === "expired"
-          ? `${expiresAt} 已到期`
+          ? `${expiresAt} 到期`
           : state === "voided"
             ? ticket.refunded
-              ? "已退訂"
-              : "訂單已取消，票券失效"
+              ? "訂單已退款"
+              : "訂單已取消"
             : expiring
               ? `剩 ${Math.max(left, 0)} 天・${expiresAt} 到期`
               : expiresAt
@@ -288,9 +291,7 @@ function TicketCard({
         <span
           role="img"
           aria-label={v.name}
-          className={`shrink-0 bg-[#f3f4f6] bg-cover bg-center ${
-            dead ? "opacity-45" : ""
-          }`}
+          className="shrink-0 bg-[#f3f4f6] bg-cover bg-center"
           style={{ width: IMAGE_W, backgroundImage: `url('${v.image}')` }}
         />
         <span className="relative flex min-w-0 flex-1 flex-col justify-center gap-1 py-3.5 pl-4 pr-4">
@@ -301,19 +302,24 @@ function TicketCard({
           />
           {/* 標題帶著【品牌】，長的就讓它斷行，不截斷：票券名稱的後半段
               （哪一種房型、哪一種杯型）正是分辨兩張券的關鍵 */}
-          <span
-            className={`text-[17px] font-semibold leading-6 ${
-              dead ? "text-[#9aa3af]" : "text-gray-800"
-            }`}
-          >
+          <span className="text-[17px] font-semibold leading-6 text-gray-800">
             {voucherTitle(v)}
           </span>
-          <span
-            className={`text-[13px] leading-[18px] ${
-              expiring ? "font-semibold text-[#00c07f]" : "text-[#9aa3af]"
-            }`}
-          >
-            {note}
+          {/* 時間靠左、狀態靠右，跟訂單紀錄的卡片同一個排法 */}
+          <span className="flex items-center justify-between gap-2">
+            <span
+              className={`min-w-0 flex-1 truncate text-[13px] leading-[18px] ${
+                expiring ? "font-semibold text-[#f0a020]" : "text-[#9aa3af]"
+              }`}
+            >
+              {note}
+            </span>
+            <span
+              className="shrink-0 rounded-[5px] px-2 py-0.5 text-[13px] font-semibold text-white"
+              style={{ backgroundColor: badge.bg }}
+            >
+              {badge.label}
+            </span>
           </span>
         </span>
       </span>

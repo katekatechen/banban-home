@@ -8,9 +8,12 @@
 export default function BackHeader({
   title,
   onBack,
+  right,
 }: {
   title: string;
   onBack: () => void;
+  // 右上角的次要入口（例如票券的「使用紀錄」）。沒傳就什麼都不畫
+  right?: React.ReactNode;
 }) {
   return (
     <div className="relative flex shrink-0 items-center justify-center px-4 pb-3 pt-3">
@@ -22,6 +25,7 @@ export default function BackHeader({
         <img src="/figma/nav-arrow-left.svg" alt="" className="size-5" />
       </button>
       <p className="text-[15px] font-semibold text-gray-900">{title}</p>
+      {right && <div className="absolute right-4">{right}</div>}
     </div>
   );
 }

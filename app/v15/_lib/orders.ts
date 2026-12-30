@@ -584,6 +584,31 @@ export function ticketState(t: Ticket): TicketState {
   return "usable";
 }
 
+// 列表上那顆狀態膠囊。顏色跟訂單那套同一組：水藍是還在跑、綠是可以用、
+// 灰是已經結束。快到期另外給琥珀色，它不是壞消息也不是沒事，是「要動作了」。
+// 寫在這裡而不是各頁各寫：票券清單跟使用紀錄要講一樣的話
+export function ticketBadge(t: Ticket): { label: string; bg: string } {
+  const state = ticketState(t);
+  if (state === "issuing") return { label: "開立中", bg: "#00d3f2" };
+  if (state === "used") return { label: "已核銷", bg: "#99a0ae" };
+  if (state === "expired") return { label: "已到期", bg: "#99a0ae" };
+  if (state === "voided")
+    return { label: t.refunded ? "已退訂" : "已失效", bg: "#99a0ae" };
+  const left = daysLeft(ticketExpiry(t));
+  return left <= EXPIRING_DAYS
+    ? { label: "即將到期", bg: "#f0a020" }
+    : { label: "未使用", bg: "#00cc9a" };
+}
+
+// 使用紀錄收的是已經結束的票：用掉的跟沒用到的放一起，
+// 誰是哪一種由每一列的膠囊講。依「結束的時間」排，新的在上面
+export const pastTickets = () =>
+  [...usedTickets(), ...deadTickets()].sort((a, b) =>
+    (b.usedAt ?? ticketExpiry(b) ?? "").localeCompare(
+      a.usedAt ?? ticketExpiry(a) ?? "",
+    ),
+  );
+
 // 正在開立的那幾張。排在可使用那一組的最上面：剛買的最該先看到
 export const issuingTickets = () =>
   tickets.filter((t) => ticketState(t) === "issuing");
