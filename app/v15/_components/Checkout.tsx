@@ -14,7 +14,7 @@ import { isVoucher } from "../_lib/vouchers";
 import { EASING } from "../_lib/page-transition";
 
 // 結帳頁：從購物車頁的「立即結帳」或商品細節頁的「立即結帳」進來，
-// 版型照現行 App 的結帳頁：白底、資訊分成幾塊淺灰卡（送至／回饋折抵／付款方式），
+// 版型照現行 App 的結帳頁：白底、資訊分成幾塊淺灰卡（宅配／回饋折抵／付款方式），
 // 商品列可以勾選要不要這次結、調數量、備註規格，金額明細放在最後、不包在卡裡。
 // 跟商品細節頁一樣用 portal 掛到 #v15-frame，才蓋得過 tabbar
 const FREE_SHIP = 490;
@@ -23,7 +23,7 @@ const SHIP_FEE = 75;
 // 要麼至少這個數，中間那段刷不出來
 const CARD_MIN = 30;
 const ADDRESS = {
-  name: "kate chen",
+  name: "陳凱特",
   phone: "+886 933 587 430",
   full: "台北市內湖區瑞光路 335 號",
 };
@@ -723,7 +723,7 @@ export default function Checkout({
               className={`${CARD} mt-4 block w-full p-4 text-left`}
             >
               <div className="flex items-center justify-between">
-                <p className="flex items-center gap-2 text-[15px] font-semibold text-gray-800">
+                <p className="flex min-w-0 items-center gap-2 text-[15px] font-semibold text-gray-800">
                   <svg
                     width="19"
                     height="19"
@@ -733,25 +733,29 @@ export default function Checkout({
                     strokeWidth="1.8"
                     strokeLinecap="round"
                     strokeLinejoin="round"
+                    className="shrink-0"
                   >
                     <path d="M2.5 7.5h10v9h-10Z" />
                     <path d="M12.5 10.5h4l3 3v3h-7Z" />
                     <circle cx="6" cy="18" r="1.6" />
                     <circle cx="16.5" cy="18" r="1.6" />
                   </svg>
-                  送至
+                  宅配
+                  {/* 收件人併進標題列：名字短，這一行塞得下，整張卡少一行。
+                      長名字會把「修改」擠掉，所以 truncate */}
+                  <span className="h-[13px] w-px shrink-0 bg-[#d4d8de]" />
+                  <span className="truncate">{ADDRESS.name}</span>
                 </p>
                 <span className={LINK}>修改</span>
               </div>
-              <p className="mt-3 text-[16px] font-semibold text-gray-800">
-                {ADDRESS.name}
-                <span className="font-normal text-gray-500">
-                  {" "}
-                  · {ADDRESS.phone}
-                </span>
-              </p>
-              <p className="mt-[5px] text-[15px] leading-[1.4] text-gray-500">
+              {/* 地址是要確認的事，用深色；手機只有宅配員會用，留灰色 */}
+              <p className="mt-3 text-[16px] leading-[1.4] text-gray-800">
                 {ADDRESS.full}
+              </p>
+              {/* 手機跟地址同字級，只用顏色分主次：宅配員打得到人跟送對地方
+                  一樣是要確認的，太淡會讓人懷疑是不是哪裡沒填 */}
+              <p className="mt-[5px] text-[16px] leading-[1.4] text-[#6b7280]">
+                {ADDRESS.phone}
               </p>
             </button>
             )}
@@ -787,17 +791,22 @@ export default function Checkout({
 
               {/* 卡上只講現在選的那個，要換的話由下面那張 sheet 處理 */}
               <div className="mt-3.5 flex items-center gap-3">
+                {/* 跟「宅配」的收件人同樣是這張卡選定的那個值，所以同樣的字重。
+                    sheet 裡的那幾列不加粗：那裡是一排還沒選的選項，
+                    加粗等於每一列都在喊，這裡只有一個已經定下來的答案 */}
                 {method === "card" && card ? (
                   <>
                     <CardMark brand={card.brand} />
-                    <span className="text-[16px] text-gray-800">
+                    <span className="text-[16px] font-semibold text-gray-800">
                       {BRAND_NAME[card.brand]} ···· {card.last4}
                     </span>
                   </>
                 ) : (
                   <>
                     <TransferMark />
-                    <span className="text-[16px] text-gray-800">匯款</span>
+                    <span className="text-[16px] font-semibold text-gray-800">
+                      匯款
+                    </span>
                   </>
                 )}
               </div>
@@ -884,7 +893,7 @@ export default function Checkout({
 
             <div className={`${CARD} mt-3 p-4`}>
               <p className="flex items-center gap-2 text-[15px] font-semibold text-gray-800">
-                {/* 疊起來的硬幣，線條跟「送至」「付款方式」的 icon 同一套 */}
+                {/* 疊起來的硬幣，線條跟「宅配」「付款方式」的 icon 同一套 */}
                 <svg
                   width="19"
                   height="19"
@@ -1206,7 +1215,7 @@ export default function Checkout({
                   // 藍色讓免運一眼就跟紅色的回饋分開
                   className={`inline-flex h-5 items-center gap-[3px] rounded-full bg-[#00b8db] pl-1.5 pr-2 text-[13px] font-semibold leading-none text-white ${freeByReward && mounted.current ? "pill-grow" : ""}`}
                 >
-                  {/* 跟「送至」卡同一個貨車圖示 */}
+                  {/* 跟「宅配」卡同一個貨車圖示 */}
                   <svg
                     width="14"
                     height="14"
@@ -1376,8 +1385,6 @@ export default function Checkout({
         method={method}
         cards={cards}
         cardId={cardId}
-        cardCap={cardCap}
-        transferCap={transferCap}
         earns={earnApplies}
         onRemoveCard={removeCard}
         onPick={(m, id) => {
@@ -1414,8 +1421,6 @@ function MethodSheet({
   method,
   cards,
   cardId,
-  cardCap,
-  transferCap,
   earns,
   onPick,
   onRemoveCard,
@@ -1428,8 +1433,6 @@ function MethodSheet({
   cardId: string | null;
   // 兩種付款方式各能折多少。只有在兩邊不一樣的時候才標出來：
   // 一樣的話標了等於每一列都在解釋一件沒差別的事
-  cardCap: number;
-  transferCap: number;
   // 這筆匯款賺不賺得到 3%。票券訂單沒有這回事
   earns: boolean;
   onPick: (m: "card" | "transfer", id?: string) => void;
@@ -1441,9 +1444,9 @@ function MethodSheet({
   const [shown, setShown] = useState(false);
   // 編輯模式：卡片右邊換成「移除」。匯款沒有東西可以移，所以不受影響
   const [editing, setEditing] = useState(false);
-  // 兩種方式能折的不一樣時，把數字標在列上：他是在做決定的當下看到代價，
-  // 不是做完決定回到結帳頁才發現折抵變少了
-  const showCap = cardCap < transferCap;
+  // 這張 sheet 上不標「可折抵 X」。它原本是成對出現的比較（卡 120／匯款 140），
+  // 但刷卡折不動的時候卡片那幾列是靜音的，只剩匯款掛一個數字，就不是比較了，
+  // 反而像在說其他列也能折、只是沒寫。能折多少、為什麼，結帳頁那一塊講得完整
   // 往下拖：按住的那一刻記起點，拖多少就跟著往下多少，放開時超過門檻才關
   const dragFrom = useRef<number | null>(null);
   const [drag, setDrag] = useState(0);
@@ -1530,14 +1533,6 @@ function MethodSheet({
               onClick={() => onPick("card", c.id)}
               onRemove={() => onRemoveCard(c.id)}
               editing={editing}
-              // 折不動的時候不寫「不能折抵回饋」：那是一句沒有理由的壞消息，
-              // 他在這張 sheet 上看不到訂單金額，無從知道為什麼。
-              // 理由留在結帳頁那塊講，這裡只留匯款折得到多少
-              hint={
-                showCap && !editing && cardCap > 0
-                  ? `可折抵 ${cardCap.toLocaleString()}`
-                  : undefined
-              }
             >
               <CardMark brand={c.brand} bg="#f3f4f6" />
               <span className="text-[16px] text-gray-800">
@@ -1553,11 +1548,6 @@ function MethodSheet({
             note="訂單成立後提供匯款帳號，收到款項才開始處理"
             editing={editing}
             dim={editing}
-            hint={
-              showCap && !editing
-                ? `可折抵 ${transferCap.toLocaleString()}`
-                : undefined
-            }
           >
             <TransferMark bg="#f3f4f6" />
             <span className="shrink-0 text-[16px] text-gray-800">匯款</span>
@@ -1606,7 +1596,6 @@ function MethodRow({
   on,
   onClick,
   note,
-  hint,
   onRemove,
   editing,
   dim,
@@ -1615,7 +1604,6 @@ function MethodRow({
   on: boolean;
   onClick: () => void;
   // 右邊那行小字：這個方式能折多少。只在兩種方式有差別時才傳
-  hint?: string;
   // 需要先講清楚的才給說明，信用卡那幾列不給：
   // 兩張卡重複同一句話，而且跨國手續費在結帳頁的卡上已經講過一次
   note?: string;
@@ -1653,14 +1641,8 @@ function MethodRow({
           <Radio on={on} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-3">
-            <span className="flex min-w-0 flex-1 items-center gap-3">
-              {children}
-            </span>
-            {hint && (
-              <span className="shrink-0 text-[13px] text-[#a1a5ac]">{hint}</span>
-            )}
-          </span>
+          {/* 外面那層原本是為了把「可折抵 X」放到右邊，數字拿掉就不需要了 */}
+          <span className="flex min-w-0 items-center gap-3">{children}</span>
           {note && (
             <span className="mt-1.5 block text-[14px] leading-[1.5] text-[#8a9099]">
               {note}
