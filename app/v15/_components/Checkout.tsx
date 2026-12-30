@@ -826,71 +826,73 @@ export default function Checkout({
                   ? "本筆交易為跨國交易，發卡銀行可能加收國外交易手續費；此費用由發卡銀行收取，非本店收取。"
                   : "訂單成立後會提供匯款帳號，收到款項才會開始處理這筆訂單。"}
               </p>
-            </div>
-
-            {/* 回饋不夠整筆折抵的人，刷卡這筆就是 0 回饋，而他不會自己想到
-                換個付款方式可以拿到。貼在付款方式那塊下面、不包進去：
-                它不是付款方式的一部分，是看完那塊之後的一句提議，
-                而且在折抵區之前就看得到。講的是他會拿到多少，不是規則 */}
-            {/* 收起來的時候用高度動畫，不要整塊瞬間不見：他剛按下按鈕，
-                畫面上同時有東西在飛，再加一下跳動就看不清楚發生什麼事。
-                條件拆成「掛著」跟「打開」兩層，內容留在原地慢慢收 */}
-            {earnApplies && REWARD_BALANCE < subtotal && maxRedeem > 0 && (
-              <div
-                className="grid"
-                style={{
-                  gridTemplateRows: earnByTransfer ? "1fr" : "0fr",
-                  // 晚 160ms 再收：讓標籤先縮成小圓離開這張卡，
-                  // 卡才跟著闔上。兩件事同時發生會看成「畫面跳了一下」
-                  transition:
-                    "grid-template-rows 320ms cubic-bezier(.3,0,.2,1) 160ms",
-                }}
-              >
-                <div className="min-h-0 overflow-hidden">
-                  <div
-                    className="mt-3 flex items-center gap-3 rounded-[12px] bg-[#f3f5f7] px-3.5 py-3"
-                    style={{
-                      opacity: earnByTransfer ? 1 : 0,
-                      transform: earnByTransfer
-                        ? "translateY(0)"
-                        : "translateY(-8px)",
-                      transition:
-                        "opacity 220ms ease 160ms, transform 300ms cubic-bezier(.3,0,.2,1) 160ms",
-                    }}
-                  >
-                    {/* 起飛點：按下去這顆圖示的位置長出紅色小圓、裡面數字開始跑，
-                        掉進底部列才展開成金額。不先把答案寫在句子裡，
-                        不然那段「正在算」就只是在重播一個他已經看到的數字 */}
-                    <img
-                      ref={transferTagRef}
-                      src="/figma/reward-icon-hero.svg"
-                      alt=""
-                      className="size-7 shrink-0"
-                    />
-                    <p className="min-w-0 flex-1 text-[14px] leading-[1.5] text-gray-800">
-                      用匯款付，這筆賺{" "}
-                      {/* 不給紅字：這塊已經有紅色的回饋圖示，再加紅字、
-                          粉紅底，旁邊又是青色連結，一塊小東西上四種顏色太花。
-                          用粗體撐住重點就夠，顏色留給真的要跳出來的地方 */}
-                      <span className="whitespace-nowrap font-semibold text-gray-900">
-                        3% 回饋
-                      </span>
-                    </p>
-                    {/* 這是一句提議，不是這一頁要他做的事：用文字連結，
-                        不要再放一顆跟「全部折抵」一樣重的深色按鈕來搶 */}
-                    <button
-                      onClick={() => {
-                        if (!startFlight(transferTagRef.current)) haptic();
-                        setMethod("transfer");
+              {/* 回饋不夠整筆折抵的人，刷卡這筆就是 0 回饋，而他不會自己想到
+                  換個付款方式可以拿到。包在付款方式那塊裡面：
+                  它講的就是「換一個付款方式」，長在別的地方會變成一則廣告。
+                  底色用白的，不然跟外面那張灰卡融成一片 */}
+              {/* 收起來的時候用高度動畫，不要整塊瞬間不見：他剛按下按鈕，
+                  畫面上同時有東西在飛，再加一下跳動就看不清楚發生什麼事。
+                  條件拆成「掛著」跟「打開」兩層，內容留在原地慢慢收 */}
+              {earnApplies && REWARD_BALANCE < subtotal && maxRedeem > 0 && (
+                <div
+                  className="grid"
+                  style={{
+                    gridTemplateRows: earnByTransfer ? "1fr" : "0fr",
+                    // 晚 160ms 再收：讓標籤先縮成小圓離開這張卡，
+                    // 卡才跟著闔上。兩件事同時發生會看成「畫面跳了一下」
+                    transition:
+                      "grid-template-rows 320ms cubic-bezier(.3,0,.2,1) 160ms",
+                  }}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <div
+                      className="mt-3 flex items-center gap-3 rounded-[12px] bg-white px-3.5 py-3"
+                      style={{
+                        opacity: earnByTransfer ? 1 : 0,
+                        transform: earnByTransfer
+                          ? "translateY(0)"
+                          : "translateY(-8px)",
+                        transition:
+                          "opacity 220ms ease 160ms, transform 300ms cubic-bezier(.3,0,.2,1) 160ms",
                       }}
-                      className={`${LINK} shrink-0 active:opacity-60`}
                     >
-                      改用匯款
-                    </button>
+                      {/* 起飛點：按下去這顆圖示的位置長出紅色小圓、裡面數字開始跑，
+                          掉進底部列才展開成金額。不先把答案寫在句子裡，
+                          不然那段「正在算」就只是在重播一個他已經看到的數字 */}
+                      {/* 20 不是 28：搬進付款方式那塊之後旁邊只剩 14px 的字，
+                          28 的圖示比兩行字還高，看起來像一顆貼紙。
+                          20 跟各區塊標題的圖示（19）同一級，整頁的圖示尺寸才收得住 */}
+                      <img
+                        ref={transferTagRef}
+                        src="/figma/reward-icon-hero.svg"
+                        alt=""
+                        className="size-5 shrink-0"
+                      />
+                      <p className="min-w-0 flex-1 text-[14px] leading-[1.5] text-gray-800">
+                        用匯款付，這筆賺{" "}
+                        {/* 不給紅字：這塊已經有紅色的回饋圖示，再加紅字、
+                            粉紅底，旁邊又是青色連結，一塊小東西上四種顏色太花。
+                            用粗體撐住重點就夠，顏色留給真的要跳出來的地方 */}
+                        <span className="whitespace-nowrap font-semibold text-gray-900">
+                          3% 回饋
+                        </span>
+                      </p>
+                      {/* 這是一句提議，不是這一頁要他做的事：用文字連結，
+                          不要再放一顆跟「全部折抵」一樣重的深色按鈕來搶 */}
+                      <button
+                        onClick={() => {
+                          if (!startFlight(transferTagRef.current)) haptic();
+                          setMethod("transfer");
+                        }}
+                        className={`${LINK} shrink-0 active:opacity-60`}
+                      >
+                        改用匯款
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             <div className={`${CARD} mt-3 p-4`}>
               <p className="flex items-center gap-2 text-[15px] font-semibold text-gray-800">
